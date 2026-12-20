@@ -79,4 +79,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_updated_idx ON sessions (updated_at);
 
+-- Indexes the retention purge and the erase-one-conversation request need (without them each delete scans the table).
+CREATE INDEX IF NOT EXISTS conversations_created_idx ON conversations (created_at);
+CREATE INDEX IF NOT EXISTS messages_created_idx      ON messages (created_at);
+CREATE INDEX IF NOT EXISTS messages_conv_idx         ON messages (conv_id);
+CREATE INDEX IF NOT EXISTS feedback_msg_idx          ON feedback (msg_id);
+
 SELECT pg_advisory_unlock(7301002);

@@ -51,6 +51,21 @@ def ing(method, path, body=None, extra=None):
     return http(method, INGRESS + path, body, {"Host": HOST, **(extra or {})})
 
 
+def wait_for_ingress(max_seconds=420):
+    """The shared platform cluster's Traefik is restarted by the kubelet every few minutes when the VM stalls (seen
+    2026-12-20: 150+ restarts). That is not the app, so the ingress sections wait for it to be up first. The wait is
+    printed, so a run that needed it says so."""
+    t0 = time.time()
+    while time.time() - t0 < max_seconds:
+        if ing("GET", "/")[0] == 200:
+            if time.time() - t0 > 3:
+                print(f"(ingress was down; waited {time.time() - t0:.0f} s for it)", flush=True)
+            return True
+        time.sleep(5)
+    print("(ingress did not come up within the wait; the next checks will fail for that reason)", flush=True)
+    return False
+
+
 def pods():
     out = kc("get", "pods", "-l", "app=rag-chatbot", "-o",
              "jsonpath={range .items[*]}{.metadata.name}{' '}{.status.phase}{' '}{.status.containerStatuses[0].ready}{'\\n'}{end}")
@@ -67,11 +82,23 @@ FOLLOW = "What is its deductible range?"
 
 def main():
     # ---- C1 pods and disruption budget
-    ps = pods()
+    ps = []
+    for _ in range(12):   # an empty answer means the shared cluster's API server stalled, not that there are no pods
+        ps = pods()
+        if len(ps) == 2 and all(p[1] == "Running" and p[2] == "true" for p in ps):
+            break
+        time.sleep(5)
     check("C1 two pods Running and Ready", len(ps) == 2 and all(p[1] == "Running" and p[2] == "true" for p in ps), str(ps))
-    pdb = kc("get", "pdb", "rag-chatbot", "-o", "jsonpath={.spec.minAvailable} {.status.disruptionsAllowed}")
+    # The budget counts pods that are Ready at this instant, and a readiness probe can blip on the shared VM, so give it a minute.
+    pdb = ""
+    for _ in range(12):
+        pdb = kc("get", "pdb", "rag-chatbot", "-o", "jsonpath={.spec.minAvailable} {.status.disruptionsAllowed}")
+        if pdb.split() == ["1", "1"]:
+            break
+        time.sleep(5)
     check("C2 PodDisruptionBudget present (minAvailable 1, one disruption allowed)", pdb.split() == ["1", "1"], pdb)
 
+    wait_for_ingress()
     # ---- C3 what the ingress exposes
     s, h, b = ing("GET", "/")
     check("C3 the chat UI is served through the ingress", s == 200 and "<html" in str(b).lower(), f"status={s}")
@@ -137,6 +164,7 @@ def main():
             for f in fwd:
                 f.terminate()
 
+        wait_for_ingress()
         # ---- C8 lose a pod in the middle of a conversation
         names = [p[0] for p in pods()]
         victim = names[0]
@@ -155,19 +183,28 @@ def main():
         kc("delete", "pod", victim, "--wait=false")
         vpf.terminate()
         t0 = time.time()
-        statuses, resolved = [], 0
-        while time.time() - t0 < 150:
-            s, h, b = ing("POST", "/v1/chat/sync", {"message": FOLLOW, "conversationId": cid})
+        # Two kinds of request while the pod is gone:
+        #  * the first FOLLOWUPS_IN_WINDOW pointer follow-ups on the original conversation (they must still resolve from stored
+        #    history; the app keeps the last 6 exchanges, so more pointers than that would legitimately push the original
+        #    question out of the window - found on 2026-12-20, see README "Known limits"), and
+        #  * after that, a fresh standalone question each round, which only checks that the service keeps answering.
+        FOLLOWUPS_IN_WINDOW = 5
+        statuses, follow_results = [], []
+        while time.time() - t0 < 420:   # a replacement pod can take minutes when the shared VM stalls (init container waits for DNS)
+            if len(follow_results) < FOLLOWUPS_IN_WINDOW:
+                s, h, b = ing("POST", "/v1/chat/sync", {"message": FOLLOW, "conversationId": cid})
+                if s == 200:
+                    follow_results.append(isinstance(b, dict) and b.get("decision") == "ANSWER" and "collision" in cites(b))
+            else:
+                s, h, b = ing("POST", "/v1/chat/sync", Q1)
             statuses.append(s)
-            if s == 200 and isinstance(b, dict) and b.get("decision") == "ANSWER" and "collision" in cites(b):
-                resolved += 1
             ready = [p for p in pods() if p[1] == "Running" and p[2] == "true"]
             if len(ready) == 2 and victim not in [p[0] for p in ready] and time.time() - t0 > 12:
                 break
             time.sleep(2.5)
-        # only the FIRST follow-up can borrow the original question; later ones borrow a pointer -> chained rule keeps them right
-        check("C8a the conversation survived losing the pod that held its first question", resolved == statuses.count(200) and resolved > 0,
-              f"{resolved} of {len(statuses)} follow-ups resolved from stored history")
+        check("C8a the conversation survived losing the pod that held its first question",
+              len(follow_results) == FOLLOWUPS_IN_WINDOW and all(follow_results),
+              f"{sum(follow_results)} of {len(follow_results)} follow-ups resolved from stored history")
         bad = [x for x in statuses if x != 200]
         check("C8b no request failed while one pod was gone (the other pod served)", not bad,
               f"statuses other than 200: {bad}" if bad else f"{len(statuses)} requests, all 200; replacement ready after {time.time() - t0:.0f}s")
@@ -205,6 +242,27 @@ def main():
         check("C9b once the lock holder is gone, reindex runs again (documents unchanged)",
               isinstance(b, dict) and not b.get("errors") and b.get("unchanged", 0) > 0,
               f"after {time.time() - t0:.0f}s report={ {k: b[k] for k in ('documentsSeen', 'ingested', 'unchanged', 'errors')} if isinstance(b, dict) else b}")
+        wait_for_ingress()
+        # ---- C11-C13 data retention (added 2026-12-20): the schema upgrade on the POPULATED cluster database, the purge
+        # endpoint, and PII in a feedback comment sent through the ingress.
+        psql = lambda sql: kc("exec", "postgres-0", "--", "psql", "-U", "rag", "-d", "ragchat", "-tAc", sql)
+        idx = psql("select count(*) from pg_indexes where indexname in ('messages_created_idx','messages_conv_idx','feedback_msg_idx','conversations_created_idx')")
+        msgs = int(psql("select count(*) from messages") or 0)
+        check("C11 the upgrade added the 4 retention indexes to the populated database and kept its rows", idx == "4" and msgs >= 186,
+              f"indexes={idx} messages={msgs}")
+        before = msgs
+        s, h, b = http("POST", adm + "/v1/admin/retention/run", headers={"X-Admin-Token": token}, timeout=120)
+        after = int(psql("select count(*) from messages") or 0)
+        check("C12 the purge endpoint works in the cluster and deletes nothing that is younger than the period",
+              s == 200 and isinstance(b, dict) and "ran" in b and b.get("messagesDeleted", 0) == 0 and after >= before, f"status={s} reply={b} messages {before}->{after}")
+        s1, h1, r1 = ing("POST", "/v1/chat/sync", Q1)
+        mid = r1.get("messageId") if isinstance(r1, dict) else None
+        comment = "Call me on 555-123-4567 or jo@example.com, my SSN is 123-45-6789, policy AB-123456 - wrong answer"
+        s2, h2, r2 = ing("POST", "/v1/feedback", {"messageId": mid, "rating": -1, "comment": comment})
+        stored = psql(f"select comment from feedback where msg_id='{mid}'")
+        check("C13 a feedback comment sent through the ingress is stored redacted",
+              s1 == 200 and s2 == 200 and "[PHONE]" in stored and "[SSN]" in stored and "[EMAIL]" in stored and not any(
+                  x in stored for x in ("555-123-4567", "jo@example.com", "123-45-6789", "AB-123456")), stored)
     finally:
         pf.terminate()
         try:
@@ -215,6 +273,7 @@ def main():
     # ---- C10 rate limit behind Traefik (do this last: it uses up the client's allowance)
     print("(waiting 70 s so the earlier requests are forgiven before the rate-limit test)", flush=True)
     time.sleep(70)
+    wait_for_ingress()   # after the pause, not before: the shared Traefik can restart during it
     codes, retry = [], None
     for i in range(80):
         s, h, b = ing("POST", "/v1/chat/sync", {"message": "Is earthquake damage covered?"})

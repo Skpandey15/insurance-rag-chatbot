@@ -276,7 +276,7 @@ public class ChatService {
      * The client may send back only an id this server issued (a UUID). Anything else is refused, so a caller cannot
      * make up ids to fill the session table, guess at someone else's, or write arbitrary text into the log.
      */
-    static String resolveConversationId(String supplied) {
+    public static String resolveConversationId(String supplied) {
         if (supplied == null || supplied.isBlank()) {
             return UUID.randomUUID().toString();
         }

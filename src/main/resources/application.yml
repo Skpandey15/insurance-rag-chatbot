@@ -36,6 +36,12 @@ app:
     llm-queue-wait-millis: 1500
     daily-token-budget: 2000000   # input + output tokens per UTC day per instance; spent = search mode. 0 = off
 
+  retention:                # how long the stored (redacted) conversation log is kept; see RetentionProperties
+    message-days: 90        # PLACEHOLDER: the real period is a legal/compliance decision. 0 = keep for ever
+    batch-size: 5000
+    every-minutes: 60
+    initial-delay-minutes: 5
+
   retrieval:
     candidates: 20            # per retriever (vector, keyword) before fusion
     top-k: 5                  # chunks sent to the LLM

@@ -1,14 +1,19 @@
 package com.example.ragchat.web;
 
 import com.example.ragchat.chat.ChatService;
+import com.example.ragchat.chat.SessionStore;
 import com.example.ragchat.eval.EvalService;
 import com.example.ragchat.ingest.IngestionService;
 import com.example.ragchat.store.ChunkRepository;
+import com.example.ragchat.store.RetentionJob;
+import com.example.ragchat.store.RetentionService;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -26,12 +31,47 @@ public class AdminController {
     private final ChunkRepository chunks;
     private final EvalService eval;
     private final ChatService chat;
+    private final RetentionJob retentionJob;
+    private final RetentionService retention;
+    private final SessionStore sessions;
 
-    public AdminController(IngestionService ingestion, ChunkRepository chunks, EvalService eval, ChatService chat) {
+    public AdminController(IngestionService ingestion, ChunkRepository chunks, EvalService eval, ChatService chat,
+                           RetentionJob retentionJob, RetentionService retention, SessionStore sessions) {
         this.ingestion = ingestion;
         this.chunks = chunks;
         this.eval = eval;
         this.chat = chat;
+        this.retentionJob = retentionJob;
+        this.retention = retention;
+        this.sessions = sessions;
+    }
+
+    /** Runs the retention purge now instead of waiting for the schedule. */
+    @PostMapping("/retention/run")
+    public Map<String, Object> runRetention() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        var report = retentionJob.runNow();
+        out.put("ran", report.isPresent());
+        report.ifPresent(r -> {
+            out.put("messagesDeleted", r.messages());
+            out.put("feedbackDeleted", r.feedback());
+            out.put("conversationsDeleted", r.conversations());
+        });
+        return out;
+    }
+
+    /** Erases everything stored about one conversation (a customer's deletion request), including its live session. */
+    @DeleteMapping("/conversations/{id}")
+    public Map<String, Object> eraseConversation(@PathVariable String id) {
+        String convId = ChatService.resolveConversationId(id);
+        sessions.remove(convId);
+        var r = retention.eraseConversation(convId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("conversationId", convId);
+        out.put("messagesDeleted", r.messages());
+        out.put("feedbackDeleted", r.feedback());
+        out.put("conversationsDeleted", r.conversations());
+        return out;
     }
 
     @PostMapping("/reindex")

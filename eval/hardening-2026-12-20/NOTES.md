@@ -6,8 +6,10 @@ traffic. Every file here is the raw output, kept as it came out.
 | File | What it is |
 |---|---|
 | `verify_limits.py`, `verify_limits_run1.txt` | 20 checks against the real app: Postgres-backed sessions survive a restart, bad conversation ids are refused, rate limit (429), session cap (503), database outage (503 instead of 500), and, with live Claude, a concurrency cap of 1 and a 2,000-token daily budget (2 real Claude calls). 20/20. |
+| `verify_cluster_after_retention_run1..5.txt` | The same cluster checks (now 24, with C11-C13 for retention) run five times against the retention build, kept as they came out: 18/24, 11/24, 20/24, 22/24, 23/24. See "Cluster re-verification" below for what each failure was. |
 | `race_test.py`, `race_test_before_fix.txt`, `race_test_after_fix.txt` | Two instances starting at the same moment on an empty database. Before the schema lock: **4 of 4 crashed**. After: **6 of 6 started cleanly**. |
 | `verify_cluster.py`, `verify_cluster_run1_before_fixes.txt`, `verify_cluster_run2.txt` | 21 checks against the k3d deployment (2 replicas). Run 1 scored 18/21; run 2, after the fixes below, 21/21. |
+| `verify_retention.py`, `verify_retention_run1.txt` | 18 checks of data retention against a real Postgres (scratch database `retentiontest`, no Claude calls): the purge keeps and deletes the right rows, loops in batches, only one instance purges at a time, the schedule runs by itself, `0` switches it off, one conversation can be erased, and feedback comments are redacted. 18/18. |
 | `followups_search_mode_after.txt` | The 26-case follow-up set after the chained-follow-up fix: 25/26 in search mode, the same as before (the one miss, F22, is the known search-mode blind spot). |
 
 ## What the first cluster run found
@@ -31,3 +33,45 @@ traffic. Every file here is the raw output, kept as it came out.
 - The rate limit and token budget are per pod, so with 2 replicas the real allowance is up to 2x. A gateway limit is still needed.
 - The streaming endpoint (`POST /v1/chat`) has already sent HTTP 200 when a database error happens, so it ends with an `error`
   event rather than a 503. Only `POST /v1/chat/sync` returns the 503.
+
+## Retention, found and checked later the same day
+
+Looking at what the database keeps turned up a privacy bug: the thumbs-down **comment** was stored exactly as the customer typed
+it (only cut to 500 characters), although everything else in the database is redacted first and the schema said so. A comment
+such as "my SSN is 123-45-6789" would have been stored in plain text. It is now redacted before it is stored, and redacted
+*before* it is cut (cutting first can leave half an identifier that no pattern matches). The unit tests fail if the old
+behaviour is put back (checked by putting it back). The one comment already in the development database was a 10-character
+test with no digits or `@`; no scrubbing was needed.
+
+What the retention check does not show: the 90-day period is a placeholder, redaction is by pattern (names, addresses and dates
+of birth are not caught), and backups (none exist yet) would hold deleted data until they expire.
+
+## Cluster re-verification after the retention build (five runs, and why they differ)
+
+The retention build was rolled out to the local k3d cluster and checked with `verify_cluster.py`. It took five kept runs (and one more that crashed at the start because the
+API server returned no pods at all, not kept) to get 23/24, and the useful part is *why* the first four did not. The shared `k3d-platform` cluster is unstable for reasons that are not
+this project: when the VM stalls, the kubelet kills `coredns` (150 restarts), `traefik` (156) and `metrics-server` (227) for
+missing health probes, and probes of Postgres itself (`pg_isready`) time out too. While that happens: new pods cannot resolve
+`postgres` (the first new pod restarted 5 times before DNS came back), the ingress refuses connections (status 0 / 502 / 503), and
+the API server times out. The old pods kept serving through the rollout because the update never lets the count of ready pods
+drop. The checks that go through a port-forward (golden eval, shared sessions, locks, retention) passed in every run in which the
+API answered.
+
+| Run | Result | What the failures were |
+|---|---|---|
+| 1 | 18/24 | C2 (budget read during a readiness blip), C3 (ingress 503), C8b (one 502), C10 (ingress down): all while probes were timing out |
+| 2 | 11/24 | Traefik was in a restart window: every ingress check got status 0 |
+| 3 | 20/24 | After the script waited for the ingress: C2 again, and C10 because the wait sat *before* the 70 s pause, not after it (my script) |
+| 4 | 22/24 | C2 and C10 fixed. C8a: **6 of 57** follow-ups resolved. See below. C8c: the replacement pod needed 152 s (its init container waits for DNS) |
+| 5 | 23/24 | C8 rewritten (below). C1: an empty `kubectl` answer while the API server stalled. The script now retries it; that last edit has not had a full run of its own |
+
+**C8a was a real finding, not only noise.** The test sent the same pointer follow-up 57 times in one conversation while waiting
+for the replacement pod. Exactly 6 resolved, which is the number that fit in the 6-exchange history window before the original
+question left it. So the pod loss was not the cause; the limit is in how a long run of pointer follow-ups is remembered (README,
+"What is still weak"). The test now sends 5 follow-ups (inside the window) on the original conversation and uses fresh questions
+for the rest of the wait, so it checks what it set out to check.
+
+**What this does and does not show.** The retention checks (C11 indexes added to a populated database with rows kept, C12 purge
+endpoint, C13 PII redacted through the ingress) passed in every run where the cluster answered. The schema upgrade was also run
+on a copy of the development database (794 messages): 4 indexes added, no rows lost, app healthy, chat answering. It does not
+show the cluster is stable; a laptop VM running five k3d clusters is not a place to judge that.

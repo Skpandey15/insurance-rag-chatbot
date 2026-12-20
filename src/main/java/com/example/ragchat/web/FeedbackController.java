@@ -1,5 +1,6 @@
 package com.example.ragchat.web;
 
+import com.example.ragchat.guard.PiiRedactor;
 import com.example.ragchat.store.ConversationRepository;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,10 +16,14 @@ public class FeedbackController {
 
     public record FeedbackRequest(String messageId, int rating, String comment) {}
 
-    private final ConversationRepository conversations;
+    private static final int MAX_COMMENT_CHARS = 500;
 
-    public FeedbackController(ConversationRepository conversations) {
+    private final ConversationRepository conversations;
+    private final PiiRedactor redactor;
+
+    public FeedbackController(ConversationRepository conversations, PiiRedactor redactor) {
         this.conversations = conversations;
+        this.redactor = redactor;
     }
 
     /** rating: 1 = thumbs up, -1 = thumbs down. Thumbs-down answers become candidates for the golden set. */
@@ -28,11 +33,22 @@ public class FeedbackController {
             return ResponseEntity.badRequest().body(Map.of("error", "messageId and rating (1 or -1) are required"));
         }
         try {
-            String comment = req.comment() == null ? null : req.comment().substring(0, Math.min(500, req.comment().length()));
-            conversations.saveFeedback(req.messageId(), req.rating(), comment);
+            conversations.saveFeedback(req.messageId(), req.rating(), storableComment(req.comment()));
             return ResponseEntity.ok(Map.of("status", "ok"));
         } catch (DataIntegrityViolationException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "unknown messageId"));
         }
+    }
+
+    /**
+     * A customer's free-text comment may contain a phone number, an email or a policy number, like any other message.
+     * Redact first, then cut to length (cutting first could leave half an identifier that no longer matches a pattern).
+     */
+    String storableComment(String comment) {
+        if (comment == null) {
+            return null;
+        }
+        String redacted = redactor.redact(comment);
+        return redacted.length() <= MAX_COMMENT_CHARS ? redacted : redacted.substring(0, MAX_COMMENT_CHARS);
     }
 }

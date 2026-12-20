@@ -81,6 +81,11 @@ public class JdbcSessionStore implements SessionStore {
         });
     }
 
+    @Override
+    public void remove(String conversationId) {
+        jdbc.update("DELETE FROM sessions WHERE conv_id = ?", conversationId);
+    }
+
     private static List<Turn> turns(Array roles, Array texts) throws SQLException {
         String[] r = (String[]) roles.getArray();
         String[] t = (String[]) texts.getArray();

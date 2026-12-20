@@ -43,4 +43,14 @@ class InMemorySessionStoreTest {
         Thread.sleep(5);
         assertThat(s.getOrCreate("a")).isNotSameAs(first); // an expired id starts over
     }
+
+    @Test
+    void aRemovedConversationStartsOverAndFreesItsPlace() {
+        InMemorySessionStore s = store(30, 1);
+        Session first = s.getOrCreate("a");
+        s.remove("a");
+
+        assertThat(s.size()).isZero();
+        assertThat(s.getOrCreate("a")).isNotSameAs(first);
+    }
 }

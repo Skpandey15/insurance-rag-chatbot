@@ -87,6 +87,11 @@ What is still weak:
   (a follow-up that names a topic but also depends on the old one: "What about my belongings?" after a homeowners question), but 26
   cases is a small sample, and the 12 newest were run once on the first version of the rule, which got two wrong. The planned upgrade is an
   LLM rewrite of the follow-up into a standalone question, with this rule as the fallback.
+- **A long run of pointer follow-ups loses the subject.** The app remembers the last 6 exchanges (`app.chat.history-turns`). A
+  follow-up like "How long does it take?" borrows the most recent earlier question that stands on its own, so a subject asked once
+  is lost after 6 consecutive follow-ups that never name a topic again (found on the cluster on 2026-12-20: 6 of 57 identical
+  pointer follow-ups resolved, exactly the number that fit). Asking about a new topic starts a new subject, so this needs a long
+  run on one topic; the fix is to keep the current subject beside the history (one more column in `sessions`). Not done yet.
 - **Search mode hides the merge.** Search mode shows only 3 passages, so `eval/followups_run.py` against a search-mode app measures the
   top 3 only (it showed F22 failing, which Claude mode passes). Use a Claude-mode app for the real number.
 - **F26 is a badly specified probe**, not a defect: the documents say nothing about glass, so "I don't have information" is the right
@@ -112,8 +117,10 @@ so it cannot deploy to a real cluster by accident. Re-running it is safe.
 Verified on a k3d cluster: probes, chat, SSE streaming, PII redaction in the cluster database, feedback, the admin guard,
 cross-namespace database isolation, and recovery after the database pod is killed (data kept on the volume, app ready again
 about 3 seconds after the database returns).
-Re-checked on 2026-12-20 after the hardening changes with `eval/hardening-2026-12-20/verify_cluster.py` (21 checks, including a pod
-killed in the middle of a conversation); what it found and fixed is in `eval/hardening-2026-12-20/NOTES.md`.
+Re-checked on 2026-12-20 after the hardening changes with `eval/hardening-2026-12-20/verify_cluster.py` (24 checks, including a pod
+killed in the middle of a conversation and the data-retention upgrade). It passed 21/21 on the first hardening build and 23/24 on the
+retention build; the earlier runs of that build failed because the shared local cluster's DNS, ingress and API server kept restarting
+when the laptop VM stalled, not because of the app. `eval/hardening-2026-12-20/NOTES.md` has every run and what each failure was.
 
 Operating notes:
 - **Replicas.** The manifest runs 2. Sessions live in Postgres (`APP_SESSION_STORE=postgres`), schema creation and indexing are
@@ -148,6 +155,8 @@ Operating notes:
 | `GET /healthz`, `GET /readyz` | Liveness and readiness probes (open) |
 | `POST /v1/admin/reindex?force=false` | Re-ingest documents (unchanged ones are skipped by content hash) |
 | `GET /v1/admin/stats` | Active documents/chunks and which LLM mode is running |
+| `POST /v1/admin/retention/run` | Run the retention purge now (see "What is stored, and for how long") |
+| `DELETE /v1/admin/conversations/{id}` | Erase everything stored about one conversation: messages, feedback, record and live session |
 | `GET /v1/admin/eval.txt` · `/eval` | Run the golden-set evaluation (text table / JSON) |
 | `GET /v1/admin/eval/signals.tsv` | Every relevance signal per labelled case, for offline analysis |
 | `GET /v1/admin/eval/holdout.txt` | The frozen holdout. **Spent**; kept for the record, not for tuning |
@@ -171,6 +180,22 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s) |
 | More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
 | The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (2,000,000 input + output tokens per instance) |
+
+### What is stored, and for how long
+
+| Data | Where | Kept |
+|---|---|---|
+| Questions and answers, **after PII redaction**, with the chunks used, tokens and latency (`messages`, `conversations`) | Postgres | `app.retention.message-days` (default **90**), then deleted |
+| Thumbs up/down and the optional comment (`feedback`) | Postgres | Same as the message it belongs to. The comment is redacted like any other message (before 2026-12-20 it was stored as typed) |
+| Live conversation state (`sessions`) | Postgres | Idle sessions are deleted after 30 minutes |
+
+The purge runs hourly on every replica; a Postgres lock lets only one run at a time. It deletes in batches of 5,000, so it never
+holds a long lock, and uses the database clock so replicas agree. `app.retention.message-days: 0` keeps everything. The 90 days is
+a **placeholder**: the real period is a decision for the insurer's legal and compliance people. Redaction catches SSNs, card
+numbers, emails, phone numbers and policy/claim numbers by pattern. It does **not** catch names, street addresses or dates of birth.
+
+A deletion request is handled by `DELETE /v1/admin/conversations/{id}` (operator, behind the admin token). It needs the
+conversation id, and the app has no customer identity, so it cannot find "all conversations of this person".
 
 ## What happens to one question (`ChatService`)
 
@@ -281,9 +306,9 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (125 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+Run the unit tests with `./mvnw test` (132 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
 fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
-rate limiting, session limits, Claude concurrency and token budget, error mapping).
+rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention).
 
 ## Where each design-doc section lives
 
@@ -294,7 +319,7 @@ rate limiting, session limits, Claude concurrency and token budget, error mappin
 | 5.3 Grounded generation, citations, refusal | `chat/ChatService`, `llm/ClaudeLlmClient` |
 | 5.4 Conversation memory | `chat/SessionStore`: `InMemorySessionStore` (one instance) or `JdbcSessionStore` (Postgres, shared) |
 | 6.2 Timeouts, circuit breaker, fallback, search mode | `llm/CircuitBreaker`, `ResilientLlmClient`, `ExtractiveLlmClient` |
-| 7 PII redaction, audit log of redacted text | `guard/PiiRedactor`, `store/ConversationRepository` |
+| 7 PII redaction, audit log of redacted text, retention | `guard/PiiRedactor`, `store/ConversationRepository`, `store/RetentionService`, `store/RetentionJob` |
 | 8 Golden-set evaluation | `eval/EvalService`, `eval/golden.tsv` |
 | Query translation | `retrieval/QueryExpander`, `data/lexicon.tsv` |
 | Deployment | `Dockerfile`, `k8s/`, `scripts/deploy-k3d.sh` |
@@ -377,9 +402,19 @@ with no status line is still open.
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
     an agreed p95 at the expected peak with headroom, and overload shows up as 429s, not crashes.
-13. **Data retention and privacy.** Redacted questions and answers are stored in `messages` with no retention limit or purge, and
-    the PII redaction has only been tested on synthetic examples. Define retention, who may read the log and how a deletion
-    request is handled, and measure redaction recall on real, consented data.
+13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
+    tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
+    redaction recall on real, consented data.
+   **Status:** Partly. Done: a purge job with a configurable period (default 90 days, a placeholder), an operator endpoint that
+   erases one conversation, and a fix for a privacy bug found while doing this: feedback comments were stored **unredacted**
+   (now redacted before they are stored and cut to length; a test with the old behaviour put back fails). Checked on a real
+   Postgres (`eval/hardening-2026-12-20/verify_retention.py`, 18 checks), on a copy of the populated development database, and in
+   the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
+   job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
+   the real retention period (legal's decision); who may read the log (today: anyone with database access; there is no
+   read endpoint); finding all of one person's conversations (no customer identity); names, addresses and dates of birth are
+   not redacted; backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
+   real data.
 
 ### Phase 3: make the answers trustworthy
 
@@ -424,7 +459,7 @@ eval/holdout.tsv      frozen holdout, run once at the end
 eval/followups.tsv     26 two-turn follow-up cases (F01-F14 baselined before the fix, F15-F26 written after it)
 eval/followups_run.py  runs them against a running app (use a Claude-mode app for the real number)
 eval/live-claude-2026-12-20/  the live Claude test script, run-1/2/3 numbers and the run 2 and 3 transcripts
-eval/hardening-2026-12-20/    live, cluster and startup-race checks for the limits, shared sessions and 2 replicas (NOTES.md first)
+eval/hardening-2026-12-20/    live, cluster and startup-race checks for the limits, shared sessions, 2 replicas and data retention (NOTES.md first)
 .github/              CI workflow (unit tests, golden-eval gate) and Dependabot
 docs/                 the system design the README refers to
 eval/analysis/        offline analysis, pre-registered rules, holdout run record
