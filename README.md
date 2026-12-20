@@ -300,73 +300,81 @@ rather than just ticked.
 
 ### Phase 0: before anyone outside the team can reach it
 
-1. **Version control and CI.** This folder is not a git repository, so there is no history, review or pipeline. Put it in a
-   repo and, on every pull request, run `./mvnw test`, the golden eval (fail on any unexpected failure), the image build and a
+1. **Version control and CI.** The project went into git only when it was published, as a single commit, so there is no real
+   history, no review and no pipeline. Work through pull requests and, on each one, run `./mvnw test`, the golden eval (fail on any unexpected failure), the image build and a
    dependency and image vulnerability scan. *Done when:* a pull request that breaks a golden case cannot merge.
 2. **Authentication, rate limits and a spend cap on `/v1/chat`.** Today anyone who can reach it can send unlimited
    questions, and each Claude answer costs about $0.01. Authenticate callers (for anonymous use: bot protection plus per-IP and
    per-conversation limits at the gateway), add a daily token budget that switches the app to search mode once spent (that
    fallback already exists), and set a spending limit on the Console organization. *Done when:* a scripted burst of 1,000
    requests gets HTTP 429s and the day's spend stops at the budget.
-3. **Real admin access.** The shared-secret token is a stopgap, and the ingress exposes `/v1/admin/**`. Move the admin routes
+3. **Limit what one client can do to the service.** The app accepts any `conversationId` the client sends, with no format check, keeps
+   every session it is given until the 30-minute TTL, and writes the id into the conversation log. One client can therefore open
+   unlimited sessions and use up memory. It also lets every request call Claude at once, with no limit on concurrent calls, so a burst
+   could hit the provider's rate limits and open the circuit breaker for every customer, and run up the bill (I have not tested
+   this). Accept only ids the server issued (reject anything that is not a UUID), cap sessions in total and per client, and put a
+   concurrency limit in front of the Claude call: a small queue, then a fast fall back to search mode. *Done when:* a test that
+   opens 100,000 sessions stays inside a fixed memory bound, and 200 simultaneous requests leave the circuit breaker closed for
+   other callers, with the excess served in search mode or refused with 429.
+4. **Real admin access.** The shared-secret token is a stopgap, and the ingress exposes `/v1/admin/**`. Move the admin routes
    off the public ingress (an internal listener or a separate service) and put them behind SSO or mTLS. *Done when:*
    `/v1/admin/stats` cannot be reached from the public hostname.
-4. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
+5. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
    registry (today the image is loaded straight into the node). *Done when:* the key can be rotated without a redeploy.
 
 ### Phase 1: survive failures and more than one copy
 
-5. **Shared session store.** Conversation memory lives in one process (30-minute TTL, no cap on the number of sessions), so
+6. **Shared session store.** Conversation memory lives in one process (30-minute TTL, no cap on the number of sessions), so
    there can be only one replica and a restart forgets every conversation. Write the Redis `SessionStore` that the interface
    already allows, then run at least 2 replicas with a PodDisruptionBudget. *Done when:* killing a pod mid-conversation does
    not lose the next turn's context.
-6. **Honest errors during a database outage.** Chat requests get HTTP 500 where 503 with `Retry-After` is right (`/readyz`
+7. **Honest errors during a database outage.** Chat requests get HTTP 500 where 503 with `Retry-After` is right (`/readyz`
    already returns 503). *Done when:* a test that stops the database sees 503s, then recovery without a restart.
-7. **A real database.** One Postgres pod with a 1 Gi volume and no backups. Use managed Postgres with pgvector, automated
+8. **A real database.** One Postgres pod with a 1 Gi volume and no backups. Use managed Postgres with pgvector, automated
    backups and point-in-time recovery, and do one restore drill. *Done when:* a restore into a new instance passes the golden eval.
-8. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
+9. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
    reviewed, rolled forward and rolled back.
-9. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
+10. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
    eval against it and promote only if it passes (blue/green). *Done when:* a deliberately bad document set is rejected by the gate.
 
 ### Phase 2: see it and size it
 
-10. **Metrics, tracing and alerts.** Today there is one log line per answer (decision, model, confidence, latency, degraded) and
+11. **Metrics, tracing and alerts.** Today there is one log line per answer (decision, model, confidence, latency, degraded) and
     two probes: no metrics endpoint, no tracing. Add Micrometer and OpenTelemetry. Track time to first token and p95 latency,
     the answer / abstain / hand-off / refuse mix, the degraded rate (Claude failed), circuit-breaker state, tokens and cost per
     answer, and the thumbs-down rate. Alert on breaker open, degraded rate and spend against budget. *Done when:* a dashboard
     shows all of these during a load test and each alert has fired in a drill.
-11. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
+12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
     an agreed p95 at the expected peak with headroom, and overload shows up as 429s, not crashes.
-12. **Data retention and privacy.** Redacted questions and answers are stored in `messages` with no retention limit or purge, and
+13. **Data retention and privacy.** Redacted questions and answers are stored in `messages` with no retention limit or purge, and
     the PII redaction has only been tested on synthetic examples. Define retention, who may read the log and how a deletion
     request is handled, and measure redaction recall on real, consented data.
 
 ### Phase 3: make the answers trustworthy
 
-13. **Real content with owners.** There are 9 synthetic documents. Replace them with the insurer's approved documents (PDFs
+14. **Real content with owners.** There are 9 synthetic documents. Replace them with the insurer's approved documents (PDFs
     included), each with an owner, effective dates and state variations, and a process for changing them.
-14. **Compliance and legal review.** Insurance is regulated. Statements about coverage, quotes and claims need sign-off from
+15. **Compliance and legal review.** Insurance is regulated. Statements about coverage, quotes and claims need sign-off from
     the people who know the rules; nothing in this repo is advice. Agree the required disclaimers, record-keeping and escalation
     paths, and check that the quote and claim hand-offs match them.
-15. **A better gate, measured properly.** The gate answers 13 of 30 unanswerable holdout questions. Re-tune with
+16. **A better gate, measured properly.** The gate answers 13 of 30 unanswerable holdout questions. Re-tune with
     cross-validation on the tuning data plus the spent holdout, then write a **fresh** holdout, ideally from real customer
     questions and not by the author of the documents. Fix the pass mark before measuring (for example "at most X of 30
     unanswerable questions answered"), then run it once.
-16. **Claim-level groundedness.** `grounded` only means "cites a valid source or abstains". Add a check of each claim against its
+17. **Claim-level groundedness.** `grounded` only means "cites a valid source or abstains". Add a check of each claim against its
     cited passage (an entailment model or an LLM judge) and measure that check against hand labels before relying on it.
-17. **Follow-up rewrite.** Replace the rule-based follow-up handling with an LLM rewrite into a standalone question, keeping the
+18. **Follow-up rewrite.** Replace the rule-based follow-up handling with an LLM rewrite into a standalone question, keeping the
     rule as the fallback. Enlarge `eval/followups.tsv` first, because 26 cases is too few to judge it.
-18. **Feedback loop.** Send thumbs-down answers to a review queue and turn each confirmed failure into a new eval case, so the
+19. **Feedback loop.** Send thumbs-down answers to a review queue and turn each confirmed failure into a new eval case, so the
     eval set grows from real traffic.
 
 ### Phase 4: roll out gradually
 
-19. **Shadow, then canary.** Run it silently beside human agents (answers logged, not shown) and compare; then staff only; then a
+20. **Shadow, then canary.** Run it silently beside human agents (answers logged, not shown) and compare; then staff only; then a
     small share of customers with a one-step kill switch back to search mode or hand-off only. Widen only while the dashboards
-    from step 10 stay inside their thresholds.
+    from step 11 stay inside their thresholds.
 
 ### Launch gate
 
