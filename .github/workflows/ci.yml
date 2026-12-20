@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request makes the older run pointless. On main nothing is cancelled: every commit gets its verdict.
+# A newer push to the same pull request makes the older run pointless, so those share a group and the old run is cancelled.
+# Every other run (pushes to main) gets a group of its own: runs in one group keep only ONE queued run, so a shared group would
+# silently drop the verdict of a commit that was waiting when the next push arrived.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -122,8 +124,9 @@ jobs:
             sleep 3
           done
           curl -fs http://127.0.0.1:8765/readyz >/dev/null || { echo "not ready in time"; docker logs app | tail -60; exit 1; }
-          uid=$(docker exec app id -u)
-          echo "container user id: $uid"
+          # PID 1 is the Java process (exec-form ENTRYPOINT). `docker exec ... id -u` would only report the user the exec runs as.
+          uid=$(docker exec app cat /proc/1/status | awk '/^Uid:/ {print $2}')
+          echo "uid of the application process (pid 1): $uid"
           [ "$uid" != "0" ] || { echo "::error::the container runs as root"; exit 1; }
           reply=$(curl -fs -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application/json' \
             -d '{"message":"Is earthquake damage covered?","context":{"state":"CA","product":"home"}}')
