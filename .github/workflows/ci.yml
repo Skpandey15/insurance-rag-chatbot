@@ -21,14 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
       - name: Cache the relevance model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: model-${{ hashFiles('scripts/fetch-model.sh') }}
@@ -54,14 +54,14 @@ jobs:
           --health-cmd "pg_isready -U rag -d ragchat"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
       - name: Cache the relevance model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: model-${{ hashFiles('scripts/fetch-model.sh') }}
@@ -80,7 +80,7 @@ jobs:
           grep -E "^Unexpected failures: 0 " eval.txt || { echo "::error::golden eval has unexpected failures"; exit 1; }
       - name: Keep the eval output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-eval
           path: |
@@ -106,9 +106,9 @@ jobs:
           --health-cmd "pg_isready -U rag -d ragchat"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache the relevance model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: model-${{ hashFiles('scripts/fetch-model.sh') }}
@@ -145,7 +145,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the scan report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: grype-report
           path: grype-report.txt
@@ -170,7 +170,7 @@ jobs:
       - name: Keep the container log
         if: always()
         run: docker logs app > container.log 2>&1 || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: container-log
