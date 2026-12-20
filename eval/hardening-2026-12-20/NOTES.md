@@ -90,3 +90,27 @@ single forged-header request was also flaky, because one token refills every 2 s
 here. My best explanation (not proven) is that Traefik rebuilds its rate limiter, and so starts a full bucket, whenever its
 configuration reloads, which happens often on this cluster because pods and probes keep flapping. The sustained check is not
 affected by that to any visible degree (36 to 42 each time), and it is the one that protects the service and the bill.
+
+## After the final deploy (2026-12-20, commit 69cf17b): what is and is not verified on the cluster
+
+Deployed once, with the gateway limit, pinned subject, caller authentication (off) and the readiness fix all in the image. The
+script's 240 s rollout wait timed out ("1 old replicas are pending termination") while the Docker VM was stalled; the rollout did
+finish by itself a few minutes later.
+
+**Verified, by reading the cluster:** both pods on the new image (`sha256:e34accde...`), 1/1, 0 restarts; the old pod gone; the
+`gateway-ratelimit` middleware unchanged (average 30, burst 10, period 1m) and only the API ingress carries it; the database
+upgraded in place (`conversations.owner`, `sessions.owner`, `sessions.subject` exist) with 1,446 stored messages and 9 active
+documents kept. One new pod sat at 0/1 for a few minutes. Its log shows its own indexing pass had finished (9 documents, all
+unchanged), and the events show readiness probes timing out on *every* pod, the old one too, with `NodeNotReady` events for the
+single node. I read that as the stalled VM, not as the readiness code.
+
+**Not verified:** the behaviour of the gateway limit and `verify_cluster.py` against this deployment. The one gateway run after
+the deploy, `verify_gateway_limit_run2_after_auth_and_readiness.txt`, scored **2/8 and is not a result**: G1/G2 read the
+middleware through kubectl and got empty strings (the same read later returned the right values); G3 managed to send 32 of about
+240 requests with 4 connection errors and "ingress was down"; G5 assumed G3 had emptied the client's bucket, which it had not, so
+8 forged requests all passing proves nothing; G6 and G7 hit the dead ingress. During and after the run Traefik had 177 restarts,
+coredns 172, metrics-server 254, and the ingress answered 200 about twice in ten minutes (then 503). The host's VM was at about 5.3
+busy cores on 4. The earlier run on the previous build, `verify_gateway_limit_run1.txt`, was 8/8. I did not re-run, because more
+load on a VM already past its limit would not have made the result mean anything. To close this: stop or pause the other
+clusters (yours, so I did not), wait for `kubectl -n kube-system get pods` to settle, then run `verify_gateway_limit.py` and
+`verify_cluster.py`, one at a time.
