@@ -75,3 +75,18 @@ for the rest of the wait, so it checks what it set out to check.
 endpoint, C13 PII redacted through the ingress) passed in every run where the cluster answered. The schema upgrade was also run
 on a copy of the development database (794 messages): 4 indexes added, no rows lost, app healthy, chat answering. It does not
 show the cluster is stable; a laptop VM running five k3d clusters is not a place to judge that.
+
+## Gateway-level rate limit (second pass, same day)
+
+`k8s/ingress.yaml` now has two Ingress objects and a Traefik `Middleware`: the chat page is not limited; `/v1/chat*` and
+`/v1/feedback` allow each client address 30 requests a minute (burst 10), counted across all pods. `verify_gateway_limit.py`
+(8 checks, output in `verify_gateway_limit_run1.txt`) tests it through the real ingress. The proof is the **sustained** rate:
+a client sending 4 requests a second for a minute got 39 to 42 through (burst 10 + 30), where two per-pod buckets would give
+about 80. No pod ever had to answer 429, so the gateway did the limiting. Forged `X-Forwarded-For` headers are ignored.
+
+What I got wrong on the way, kept because it changes how far to trust the burst numbers: my first version asserted "a burst of 25
+lets about 10 through", and it passed once. Repeating the experiment gave 10, 18, 20 and 20 of 30, and 36 of 40 for feedback. A
+single forged-header request was also flaky, because one token refills every 2 seconds. So bursts are not exact through Traefik
+here. My best explanation (not proven) is that Traefik rebuilds its rate limiter, and so starts a full bucket, whenever its
+configuration reloads, which happens often on this cluster because pods and probes keep flapping. The sustained check is not
+affected by that to any visible degree (36 to 42 each time), and it is the one that protects the service and the bill.

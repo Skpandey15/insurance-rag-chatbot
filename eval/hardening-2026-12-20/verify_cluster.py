@@ -280,10 +280,14 @@ def main():
         codes.append(s)
         if s == 429 and retry is None:
             retry = h.get("Retry-After")
-    check("C10a burst through the ingress: some answered, then 429 with Retry-After", 429 in codes and codes.count(200) >= 10 and retry is not None,
+    # The gateway (Traefik) now refuses first: burst 10 plus a trickle, then 429 with Retry-After (see verify_gateway_limit.py).
+    check("C10a burst through the ingress: some answered, then 429 with Retry-After", 429 in codes and codes.count(200) >= 8 and retry is not None,
           f"200s={codes.count(200)} 429s={codes.count(429)} retry-after={retry}")
-    s, h, b = ing("POST", "/v1/chat/sync", {"message": "Is earthquake damage covered?"}, extra={"X-Forwarded-For": "9.9.9.9"})
-    check("C10b forging X-Forwarded-For does not buy a fresh allowance", s == 429, f"status={s}")
+    # one request can get in when a token refills, so send eight forged ones at once: a trusted header would let all eight through
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        forged = list(ex.map(lambda _: ing("POST", "/v1/chat/sync", {"message": "Is earthquake damage covered?"}, extra={"X-Forwarded-For": "9.9.9.9"})[0], range(8)))
+    check("C10b forging X-Forwarded-For does not buy a fresh allowance (at least 6 of 8 refused)", forged.count(429) >= 6, f"statuses={sorted(forged)}")
     s, h, b = ing("GET", "/")
     check("C10c the UI page itself is never rate limited", s == 200, f"status={s}")
 

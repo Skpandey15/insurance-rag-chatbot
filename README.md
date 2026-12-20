@@ -126,8 +126,12 @@ Operating notes:
 - **Replicas.** The manifest runs 2. Sessions live in Postgres (`APP_SESSION_STORE=postgres`), schema creation and indexing are
   guarded by Postgres advisory locks so pods can start together, and updates roll one pod at a time. With the default `memory`
   store (local runs) there must be exactly one instance.
-- **Limits are per pod.** The rate limit and the daily token budget count inside each pod, so with 2 replicas the real allowance
-  is up to twice the setting. Behind Traefik the client is the last `X-Forwarded-For` value (`APP_LIMITS_TRUSTFORWARDEDFOR=true`).
+- **Two rate limits.** (1) The gateway: Traefik allows each client address 30 requests a minute (burst 10) on `/v1/chat*` and
+  `/v1/feedback`, counted across all pods (`k8s/ingress.yaml`; the chat page is not limited; it refuses with 429 and `Retry-After`).
+  (2) The app's own limit, per pod, as a second line of defence. The daily token budget still counts per pod, so with 2 replicas
+  the real budget is up to twice the setting. Behind Traefik the app takes the client from the last `X-Forwarded-For` value
+  (`APP_LIMITS_TRUSTFORWARDEDFOR=true`); the gateway uses the connection's own address and ignores that header. Behind a cloud load
+  balancer set `ipStrategy.depth` in the middleware, or every customer looks like one address.
 - **Claude in the cluster:** create the secret yourself (never paste a key into chat), then restart the app:
   `kubectl -n rag-chatbot create secret generic anthropic-api-key --from-literal=ANTHROPIC_API_KEY=...`
   `kubectl -n rag-chatbot rollout restart deploy/rag-chatbot`. Without it the app runs in search mode.
@@ -174,7 +178,8 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 
 | Situation | Response | Setting (default) |
 |---|---|---|
-| A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt |
+| A client is over its rate at the gateway (all pods together) | 429 + `Retry-After` (plain text; the page shows a friendly message) | Middleware `gateway-ratelimit` in `k8s/ingress.yaml`: 30 a minute, burst 10 |
+| A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` at one pod | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt |
 | `conversationId` is not a UUID the server issued | 400 | |
 | The service already holds too many live conversations (new ones only) | 503 + `Retry-After: 30` | `max-sessions` (10,000) |
 | Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s) |
@@ -358,7 +363,7 @@ with no status line is still open.
    per-conversation limits at the gateway), add a daily token budget that switches the app to search mode once spent (that
    fallback already exists), and set a spending limit on the Console organization. *Done when:* a scripted burst of 1,000
    requests gets HTTP 429s and the day's spend stops at the budget.
-   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. Both are per pod. Not done: caller authentication, a gateway-level limit, bot protection, and the spending limit in the Console (yours to set).
+   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. The token budget is per pod. A gateway-level limit is now in place (see Operating notes): over one minute a client sending 4 requests a second got 39 to 42 through, which is one shared bucket (two per-pod buckets would allow about 80), and no pod's own limiter had to refuse anything. Short bursts are not exact: 11 to 36 of 30 to 40 simultaneous requests got through, most likely because Traefik starts fresh buckets whenever it reloads its configuration, which is frequent on this unstable cluster; I did not prove that. Traefik keeps the counters in memory, so with several Traefik replicas the limit is per replica. Not done: caller authentication, bot protection, and the spending limit in the Console (yours to set).
 3. **Limit what one client can do to the service.** The app used to accept any `conversationId`, keep every session it was
    given until the 30-minute TTL, and let every request call Claude at once. Now only ids the server issued (UUIDs) are accepted
    (anything else is a 400), live sessions are capped (new ones get a 503), and a concurrency limit sits in front of the Claude

@@ -135,7 +135,10 @@ async function ask(text) {
     const res = await fetch('/v1/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok || !res.body) {
       // 429 (too many requests) and 503 (busy / temporarily unavailable) carry a customer-safe message.
-      let msg = 'Request failed (' + res.status + ').';
+      // The gateway's own refusals are plain text (no JSON), so give the common ones a friendly default.
+      let msg = res.status === 429 ? 'You are sending messages too quickly. Please wait a few seconds and try again.'
+              : res.status === 503 ? 'The service is busy right now. Please try again in a moment.'
+              : 'Request failed (' + res.status + ').';
       try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* not JSON: keep the generic text */ }
       ui.bubble.textContent = msg;
       return;
