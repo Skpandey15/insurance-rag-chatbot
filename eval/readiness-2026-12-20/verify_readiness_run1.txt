@@ -1,0 +1,15 @@
+   control start 1 {'seconds': 7.4, 'docs_at_ready': 1, 'chunks_at_ready': 10, 'docs_final': 9, 'chunks_final': 70, 'eval': (79, 106, 10)}
+PASS A CONTROL (before the fix): /readyz answered 200 with fewer than all 9 documents indexed  [1 of 1 starts; first ready with 1/9 docs]
+PASS A2 CONTROL: running the eval at that moment gave unexpected failures (what CI saw)  [79/106 passed, 10 unexpected]
+   fixed start 1 {'seconds': 2.7, 'docs_at_ready': 9, 'chunks_at_ready': 70, 'docs_final': 9, 'chunks_final': 70, 'eval': (89, 106, 0)}
+   fixed start 2 {'seconds': 2.4, 'docs_at_ready': 9, 'chunks_at_ready': 70, 'docs_final': 9, 'chunks_final': 70, 'eval': (89, 106, 0)}
+   fixed start 3 {'seconds': 6.4, 'docs_at_ready': 9, 'chunks_at_ready': 70, 'docs_final': 9, 'chunks_final': 70, 'eval': (89, 106, 0)}
+PASS B1 FIXED: at its first 200 every start already had all 9 documents and all its chunks (3 starts)  [9/9 docs, 70/70 chunks, ready after 2.7 s; 9/9 docs, 70/70 chunks, ready after 2.4 s; 9/9 docs, 70/70 chunks, ready after 6.4 s]
+PASS B2 FIXED: the eval run the moment it was ready scored 89/106 with 0 unexpected failures, every time  [89/106, 0 unexpected; 89/106, 0 unexpected; 89/106, 0 unexpected]
+PASS C1 TWO REPLICAS starting together on an empty database: each was complete at its own first 200  [A: ready after 2.9 s with 9/9 docs; B: ready after 4.5 s with 9/9 docs]
+PASS C2 the replica that found the other indexing said so and answered 503 'indexing' until it was done  [waiting message in a log: True; every 503 body was 'indexing': True (145 polls)]
+PASS D RESTART on the populated database: ready again, complete, and within a normal start time  [ready after 1.9 s, 9/9 docs]
+logs (scratch only) in /var/folders/6x/jq0wvzr96m5b6dgbps8s02nr0000gn/T/readytest-boqcx7my
+
+SUMMARY: 7/7 passed
+exit=0

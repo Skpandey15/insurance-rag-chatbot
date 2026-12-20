@@ -142,7 +142,7 @@ Operating notes:
 - **Admin endpoints** need `X-Admin-Token` (value in the `rag-chatbot-secrets` Secret). With no token configured they answer
   to loopback callers only. They are not routed through the ingress at all: use `kubectl port-forward`. This is a shared-secret
   stopgap, not real authN/Z.
-- **Probes:** `/healthz` (alive) and `/readyz` (database reachable and documents indexed). During a database outage the
+- **Probes:** `/healthz` (alive) and `/readyz` (database reachable and this instance has finished its startup indexing pass; until 2026-12-20 it turned green after the *first* document was stored, see `eval/readiness-2026-12-20/`). During a database outage the
   database call fails after 3 seconds (`hikari.connection-timeout`), so `/readyz` returns 503 quickly, and `POST /v1/chat/sync`
   answers 503 with `Retry-After: 5`. The streaming `POST /v1/chat` has already sent its 200 header by then, so it ends with an
   `error` event instead.
@@ -200,7 +200,7 @@ removes everything stored for one caller. The page takes its token from an optio
 function that returns it); there is no sign-in screen.
 
 **What this is not.** It is a minimal verifier written for this project (JDK and Jackson only), checked against a list of known
-attacks (`eval/auth-2026-12-20/`, 198 unit tests and 43 live checks), not a vetted library. Before real customers rely on it,
+attacks (`eval/auth-2026-12-20/`, 43 live checks), not a vetted library. Before real customers rely on it,
 replace it with a maintained one such as Spring Security's resource server, which also reads an identity provider's key set.
 There is no key rotation, no revocation (a token is good until it expires), no real identity provider was involved, a bad-token
 flood is refused before the per-pod limiter counts it (the gateway limit still does), and the hash is guessable if `sub` is an
@@ -351,9 +351,9 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (198 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+Run the unit tests with `./mvnw test` (207 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
 fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
-rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification and conversation ownership).
+rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification, conversation ownership, readiness).
 
 ## Where each design-doc section lives
 
