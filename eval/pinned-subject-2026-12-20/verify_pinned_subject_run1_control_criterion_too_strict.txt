@@ -1,0 +1,15 @@
+FAIL S0 CONTROL (old jar): the early pointers resolve, the late ones lose the topic  [YYYYYYnnnYnnnY  (8 of 14 resolved)]
+PASS S1a the new jar upgraded the existing sessions table in place (column subject added)  [conv_id,state,product,turn_roles,turn_texts,updated_at,subject]
+PASS S7 a conversation stored before the upgrade keeps working (HTTP 200); it is not repaired retroactively  [status=200 decision=ANSWER]
+PASS S1 NEW jar, same scenario: all 14 pointer follow-ups resolve  [YYYYYYYYYYYYYY  (14 of 14)]
+PASS S1b the stored subject is the opening question  ['What deductible options do I have for collision coverage?']
+PASS S2 after a restart the same conversation still resolves pointers (subject read back from Postgres)  [YY]
+PASS S3 a new stand-alone topic becomes the subject: the pointers that follow are about rental cars  [YYY subject='What about rental cars?']
+PASS S4 the stored subject is redacted (the SSN is not in the database)  ['My SSN is [SSN], what deductible options do I have for collision coverage?']
+PASS S5 a prompt-injection attempt is refused and does not replace the subject  [decision=INJECTION]
+PASS S6a the OLD jar served a turn of a conversation written by the new jar and did not erase its subject  [status=200 subject_kept=True turns=4]
+PASS S6b the new jar picks the conversation up again and resolves 8 more pointers  [YYYYYYYY]
+logs in /var/folders/6x/jq0wvzr96m5b6dgbps8s02nr0000gn/T/subjecttest-bo_35g2h
+
+SUMMARY: 10/11 passed
+  FAILED: S0 CONTROL (old jar): the early pointers resolve, the late ones lose the topic YYYYYYnnnYnnnY  (8 of 14 resolved)

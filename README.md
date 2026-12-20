@@ -87,11 +87,15 @@ What is still weak:
   (a follow-up that names a topic but also depends on the old one: "What about my belongings?" after a homeowners question), but 26
   cases is a small sample, and the 12 newest were run once on the first version of the rule, which got two wrong. The planned upgrade is an
   LLM rewrite of the follow-up into a standalone question, with this rule as the fallback.
-- **A long run of pointer follow-ups loses the subject.** The app remembers the last 6 exchanges (`app.chat.history-turns`). A
-  follow-up like "How long does it take?" borrows the most recent earlier question that stands on its own, so a subject asked once
-  is lost after 6 consecutive follow-ups that never name a topic again (found on the cluster on 2026-12-20: 6 of 57 identical
-  pointer follow-ups resolved, exactly the number that fit). Asking about a new topic starts a new subject, so this needs a long
-  run on one topic; the fix is to keep the current subject beside the history (one more column in `sessions`). Not done yet.
+- **Pointer follow-ups read against the latest stand-alone question.** A follow-up like "How long does it take?" borrows the
+  conversation's subject: the latest question that stood on its own. The app only passes the last 6 exchanges
+  (`app.chat.history-turns`) to the model and the search, so the subject used to be lost after 6 pointer follow-ups in a row
+  (found on the cluster on 2026-12-20: 6 of 57 identical pointers resolved). The session now keeps that question separately
+  (`sessions.subject`, redacted like everything else, never taken from a prompt-injection attempt), so 14 pointers in a row all
+  resolve, and it survives a restart. Still true: it is the latest stand-alone question, so after "What about rental cars?" a
+  pointer means rental cars, which is usually right and sometimes not; a sentence that names a topic and also points back
+  ("what about its rental cars?") is a heuristic's weak spot (the planned fix is a small model that rewrites the question);
+  a conversation stored before this change is not repaired (it expires after 30 minutes anyway).
 - **Search mode hides the merge.** Search mode shows only 3 passages, so `eval/followups_run.py` against a search-mode app measures the
   top 3 only (it showed F22 failing, which Claude mode passes). Use a Claude-mode app for the real number.
 - **F26 is a badly specified probe**, not a defect: the documents say nothing about glass, so "I don't have information" is the right

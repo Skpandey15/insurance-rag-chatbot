@@ -11,15 +11,30 @@ public class Session {
     private final List<Turn> turns = new ArrayList<>();
     private String state;
     private String product;
+    /** The latest question that stood on its own. Outlives the history window; see {@link FollowUpQuery}. REDACTED text. */
+    private String subject;
     private volatile Instant lastUsed = Instant.now();
 
     /** Rebuilds a session from stored state (used by shared stores such as {@link JdbcSessionStore}). */
-    public static Session restore(List<Turn> storedTurns, String state, String product) {
+    public static Session restore(List<Turn> storedTurns, String state, String product, String subject) {
         Session s = new Session();
         s.turns.addAll(storedTurns);
         s.state = state;
         s.product = product;
+        s.subject = subject;
         return s;
+    }
+
+    public synchronized String subject() {
+        return subject;
+    }
+
+    /** Remembers the question that later pointer follow-ups ("what about it?") should be read against. */
+    public synchronized void pinSubject(String question) {
+        if (question != null && !question.isBlank()) {
+            this.subject = question;
+            touch();
+        }
     }
 
     public synchronized List<Turn> recentTurns(int maxTurns) {

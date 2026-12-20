@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     turn_texts TEXT[]      NOT NULL DEFAULT '{}',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The conversation's pinned subject (see FollowUpQuery). A column added later, so existing databases get it here. Nullable, and
+-- the upsert of an older build does not touch it, so a rolling update can run old and new pods side by side.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS subject TEXT;
 CREATE INDEX IF NOT EXISTS sessions_updated_idx ON sessions (updated_at);
 
 -- Indexes the retention purge and the erase-one-conversation request need (without them each delete scans the table).

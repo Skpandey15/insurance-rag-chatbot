@@ -135,6 +135,11 @@ public class ChatService {
     // ------------------------------------------------------------------ decide (no LLM involved)
 
     public Plan plan(String rawQuestion, String state, String product, List<Turn> history) {
+        return plan(rawQuestion, state, product, history, null);
+    }
+
+    /** @param pinnedSubject the session's pinned subject (see {@link FollowUpQuery}); null when there is none */
+    public Plan plan(String rawQuestion, String state, String product, List<Turn> history, String pinnedSubject) {
         String safe = pii.redact(rawQuestion.strip());
         Intent intent = guard.classify(safe);
         switch (intent) {
@@ -147,13 +152,13 @@ public class ChatService {
             default:
                 break;
         }
-        String searchQuery = buildSearchQuery(safe, history);
+        String searchQuery = buildSearchQuery(safe, history, pinnedSubject);
         Attempt chosen = attempt(searchQuery, state, product);
 
         // A short follow-up with a topic of its own was searched alone. Take a second look with the earlier question
         // borrowed: if the topic alone was too thin to pass the gate, use that; if it passed, add the other search's best
         // sources so context the customer assumed (the product, "my belongings") is not lost.
-        Optional<String> alternative = FollowUpQuery.borrowedAlternative(safe, history);
+        Optional<String> alternative = FollowUpQuery.borrowedAlternative(safe, history, pinnedSubject);
         if (alternative.isPresent()) {
             Attempt second = attempt(alternative.get(), state, product);
             if (!chosen.verdict().answerable() && second.verdict().answerable()) {
@@ -213,6 +218,10 @@ public class ChatService {
         return FollowUpQuery.build(question, history);
     }
 
+    static String buildSearchQuery(String question, List<Turn> history, String pinnedSubject) {
+        return FollowUpQuery.build(question, history, pinnedSubject);
+    }
+
     /**
      * Past answers carry citation numbers like [2] that pointed at THAT turn's sources. The new turn numbers its sources
      * again from [1], so leaving the old markers in the history confuses the model (live run: it "corrected" an earlier
@@ -247,7 +256,7 @@ public class ChatService {
         String product = scope.product();
         List<Turn> history = session.recentTurns(chatCfg.historyTurns() * 2);
 
-        Plan plan = plan(question, state, product, history);
+        Plan plan = plan(question, state, product, history, session.subject());
         String messageId = UUID.randomUUID().toString();
         ChatResult result;
 
@@ -264,6 +273,11 @@ public class ChatService {
         }
 
         session.addExchange(plan.safeQuestion(), result.answer());
+        // Remember what this conversation is about, so a long run of pointer follow-ups does not lose it when the question
+        // leaves the history window. A prompt-injection attempt is not a subject worth borrowing.
+        if (plan.decision() != Decision.INJECTION && FollowUpQuery.standsAlone(plan.safeQuestion())) {
+            session.pinSubject(plan.safeQuestion());
+        }
         saveSession(convId, session);
         persist(result, plan, state, product);
         log.info("chat decision={} model={} confidence={} latencyMs={} degraded={}",

@@ -43,11 +43,11 @@ public class JdbcSessionStore implements SessionStore {
     public Session getOrCreate(String conversationId) {
         purgeExpiredSometimes();
         List<Session> found = jdbc.query(
-                "SELECT state, product, turn_roles, turn_texts FROM sessions "
+                "SELECT state, product, subject, turn_roles, turn_texts FROM sessions "
                         + "WHERE conv_id = ? AND updated_at > now() - make_interval(secs => ?)",
                 (rs, n) -> Session.restore(
                         turns(rs.getArray("turn_roles"), rs.getArray("turn_texts")),
-                        rs.getString("state"), rs.getString("product")),
+                        rs.getString("state"), rs.getString("product"), rs.getString("subject")),
                 conversationId, ttlSeconds);
         if (!found.isEmpty()) {
             return found.get(0);
@@ -68,15 +68,17 @@ public class JdbcSessionStore implements SessionStore {
         String[] texts = turns.stream().map(Turn::content).toArray(String[]::new);
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO sessions (conv_id, state, product, turn_roles, turn_texts, updated_at) "
-                            + "VALUES (?, ?, ?, ?, ?, now()) "
+                    "INSERT INTO sessions (conv_id, state, product, subject, turn_roles, turn_texts, updated_at) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, now()) "
                             + "ON CONFLICT (conv_id) DO UPDATE SET state = EXCLUDED.state, product = EXCLUDED.product, "
+                            + "subject = COALESCE(EXCLUDED.subject, sessions.subject), "
                             + "turn_roles = EXCLUDED.turn_roles, turn_texts = EXCLUDED.turn_texts, updated_at = now()");
             ps.setString(1, conversationId);
             ps.setString(2, session.state());
             ps.setString(3, session.product());
-            ps.setArray(4, con.createArrayOf("text", roles));
-            ps.setArray(5, con.createArrayOf("text", texts));
+            ps.setString(4, session.subject());
+            ps.setArray(5, con.createArrayOf("text", roles));
+            ps.setArray(6, con.createArrayOf("text", texts));
             return ps;
         });
     }
