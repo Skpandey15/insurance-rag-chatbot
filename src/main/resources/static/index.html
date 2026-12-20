@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harborline Mutual - Product Assistant (demo)</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2430; --muted:#6b7686; --brand:#0b5cad; --line:#e1e5ea; --warn:#9a5b00; --warnbg:#fff4e0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:760px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:14px; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  select, input, button { font:inherit; }
+  select { padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  #log { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; min-height:340px; max-height:60vh; overflow-y:auto; }
+  .msg { margin:0 0 14px; max-width:92%; }
+  .msg.user { margin-left:auto; }
+  .bubble { padding:9px 13px; border-radius:12px; white-space:pre-wrap; word-wrap:break-word; }
+  .user .bubble { background:var(--brand); color:#fff; }
+  .bot .bubble { background:#eef1f5; }
+  .meta { margin-top:6px; font-size:12px; color:var(--muted); }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; margin-right:6px; background:#e6edf5; color:#37506b; }
+  .badge.warn { background:var(--warnbg); color:var(--warn); }
+  .sources { margin:6px 0 0; padding:0; list-style:none; font-size:12px; color:var(--muted); }
+  .sources li { margin:2px 0; }
+  .fb button { border:1px solid var(--line); background:var(--card); border-radius:8px; cursor:pointer; padding:1px 8px; margin-right:4px; }
+  form { display:flex; gap:8px; margin-top:12px; }
+  input[type=text] { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
+  button.send { padding:10px 18px; border:0; border-radius:10px; background:var(--brand); color:#fff; cursor:pointer; }
+  button.send:disabled { opacity:.55; cursor:default; }
+  .note { margin-top:14px; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Harborline Mutual - Product Assistant</h1>
+  <div class="sub">Demo using synthetic sample documents for a fictional insurer. AI assistant: it can be wrong. Not insurance advice.</div>
+  <div class="bar">
+    <label>State
+      <select id="state"><option value="">Any</option><option>CA</option><option>TX</option></select>
+    </label>
+    <label>Product
+      <select id="product"><option value="">Any</option><option value="auto">Auto</option><option value="home">Home</option><option value="renters">Renters</option></select>
+    </label>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <form id="form">
+    <input id="text" type="text" placeholder="Ask about coverage, deductibles, discounts, claims..." autocomplete="off" maxlength="1000" required>
+    <button class="send" id="sendBtn" type="submit">Send</button>
+  </form>
+  <div class="note">Try: "What deductible options do I have for collision?" (pick CA, then TX), then "What about rental cars?"</div>
+</div>
+<script>
+const logEl = document.getElementById('log');
+const form = document.getElementById('form');
+const input = document.getElementById('text');
+const sendBtn = document.getElementById('sendBtn');
+let conversationId = null;
+
+function addMsg(role, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + role;
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;           // textContent only: model output is never injected as HTML
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  wrap.append(bubble, meta);
+  logEl.appendChild(wrap);
+  logEl.scrollTop = logEl.scrollHeight;
+  return { bubble, meta };
+}
+
+function badge(text, warn) {
+  const b = document.createElement('span');
+  b.className = 'badge' + (warn ? ' warn' : '');
+  b.textContent = text;
+  return b;
+}
+
+function renderFinal(meta, r) {
+  conversationId = r.conversationId;
+  meta.replaceChildren();
+  if (r.degraded) meta.append(badge('search mode: showing source passages', true));
+  if (r.handoff) meta.append(badge('a licensed representative can help with this', true));
+  if (!r.grounded) meta.append(badge('could not verify against sources', true));
+  meta.append(badge(r.latencyMs + ' ms'));
+  if (r.citations && r.citations.length) {
+    const ul = document.createElement('ul'); ul.className = 'sources';
+    for (const c of r.citations) {
+      const li = document.createElement('li');
+      li.textContent = '[' + c.n + '] ' + c.section + (c.state && c.state !== 'ALL' ? ' (' + c.state + ')' : '');
+      ul.appendChild(li);
+    }
+    meta.appendChild(ul);
+  }
+  const fb = document.createElement('div'); fb.className = 'fb';
+  for (const [label, rating] of [['\u{1F44D}', 1], ['\u{1F44E}', -1]]) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.onclick = async () => {
+      await fetch('/v1/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId: r.messageId, rating }) });
+      fb.textContent = 'Thanks for the feedback.';
+    };
+    fb.appendChild(b);
+  }
+  meta.appendChild(fb);
+  logEl.scrollTop = logEl.scrollHeight;   // keep sources + feedback buttons in view
+}
+
+function handleEvent(raw, ui) {
+  let name = 'message'; const data = [];
+  for (const line of raw.split('\n')) {
+    if (line.startsWith('event:')) name = line.slice(6).trim();
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+  }
+  if (!data.length) return;
+  const payload = JSON.parse(data.join('\n'));
+  if (name === 'token') { ui.bubble.textContent += payload.t; logEl.scrollTop = logEl.scrollHeight; }
+  else if (name === 'final') renderFinal(ui.meta, payload);
+  else if (name === 'error') { ui.bubble.textContent = payload.message; }
+}
+
+async function ask(text) {
+  addMsg('user', text);
+  const ui = addMsg('bot', '');
+  const body = {
+    conversationId,
+    message: text,
+    context: { state: document.getElementById('state').value || null, product: document.getElementById('product').value || null }
+  };
+  try {
+    const res = await fetch('/v1/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok || !res.body) { ui.bubble.textContent = 'Request failed (' + res.status + ').'; return; }
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) { handleEvent(buf.slice(0, i), ui); buf = buf.slice(i + 2); }
+    }
+  } catch (e) {
+    ui.bubble.textContent = 'Connection problem. Please try again.';
+  }
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = ''; sendBtn.disabled = true;
+  await ask(text);
+  sendBtn.disabled = false; input.focus();
+});
+</script>
+</body>
+</html>

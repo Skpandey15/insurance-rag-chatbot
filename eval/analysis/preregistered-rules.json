@@ -1,0 +1,47 @@
+{
+ "candidateA": {
+  "floor": 0.3,
+  "strong": 0.6,
+  "ceAccept": 2.0,
+  "covMin": 0.34,
+  "ceMin": -8.0,
+  "rule": "reject if topSim<0.30; accept if topSim>=0.60 or ceExp>=2 or (cov>=0.34 and ceExp>=-8); else reject"
+ },
+ "candidateB": {
+  "floor": 0.3,
+  "features": [
+   "topSim",
+   "cov",
+   "ceExp",
+   "missing",
+   "terms"
+  ],
+  "mu": [
+   0.486874257425743,
+   0.5736673267326734,
+   -1.8168613861386145,
+   1.5445544554455446,
+   3.5742574257425743
+  ],
+  "sd": [
+   0.15923462896019866,
+   0.3541826105354763,
+   6.405285357846259,
+   1.424848454510771,
+   1.4848844649756585
+  ],
+  "w": [
+   0.472602547726521,
+   0.9374564074175141,
+   0.6709487532056496,
+   0.07024830154677432,
+   0.6776453759740383
+  ],
+  "b": 0.1573095522909022,
+  "threshold": -0.020181789785304077,
+  "rule": "reject if topSim<0.30; else accept iff logistic score>threshold (threshold = 90% training specificity)"
+ },
+ "legacy": "the live gate as deployed (decision column of the export)",
+ "adopt_criterion": "adopt a candidate only if, on the 60 holdout questions, it gets at least 4 more cases right than legacy AND its specificity (unanswerable cases correctly declined) is not lower than legacy. Otherwise adopt nothing.",
+ "holdout_sha256": "b26c9592b05c9a8603a9d3fbd8c39b2dad0bd8ad4f4183178717fdd2a231ba6b"
+}

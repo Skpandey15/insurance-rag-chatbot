@@ -1,0 +1,55 @@
+F01 switch    ok   rank=1 decision=ANSWER    "What about rental cars?"
+      > **Harborline Mutual offers optional rental reimbursement in California.** It pays up to $40 per day, for up to 30 days, while your vehicle is being repaired after a cover
+F02 switch    ok   rank=1 decision=ANSWER    "And roadside help?"
+      > Yes, roadside assistance is available as an optional add-on to your California auto policy [1].
+F03 switch    ok   rank=1 decision=ANSWER    "What about earthquakes?"
+      > No. Earthquake damage isn't covered by the standard California homeowners policy, but you can add it [1].
+F04 switch    ok   rank=2 decision=ANSWER    "What about autopay?"
+      > **Enrolling in automatic payments (autopay) earns a 2% discount.** [2]
+F05 switch    ok   rank=1 decision=ANSWER    "What about roommates?"
+      > Your renters policy covers only the people named on it and their resident relatives [1]. A roommate's belongings aren't covered unless that roommate is also listed as a n
+F06 switch    ok   rank=1 decision=ANSWER    "Is hail covered?"
+      > **Yes. In Texas, hail damage to your vehicle is covered under comprehensive coverage** [1].
+F07 switch    ok   rank=1 decision=ANSWER    "How is water damage handled?"
+      > **It depends on how the water damage happened.** Sudden and accidental water damage, such as a burst pipe, is covered under your California Homeowners policy [1].
+F08 switch    ok   rank=1 decision=ANSWER    "Are there exclusions I should know about?"
+      > Yes. In California, Harborline Mutual's auto policy doesn't cover these [1]:
+F09 dependent ok   rank=1 decision=ANSWER    "How can I add coverage for it?"
+      > **You can add a rideshare endorsement to your policy, but my sources don't explain the steps.** A rideshare endorsement extends your California auto coverage to times whe
+F10 dependent ok   rank=3 decision=ANSWER    "How long does it take?"
+      > **A coverage decision is usually made within 30 days** after the adjuster receives the documents needed to evaluate your claim [3].
+F11 dependent ok   rank=1 decision=ANSWER    "What is its deductible range?"
+      > **In Texas, the comprehensive deductible options are $250, $500 or $1,000 [1].**
+F12 dependent ok   rank=1 decision=ANSWER    "Is there a separate deductible for it?"
+      > Yes. The earthquake endorsement has its own deductible of 10% or 15% of your dwelling coverage limit [1].
+F13 scope     ok   rank=1 decision=ANSWER    "What about in Texas?"
+      > **In Texas, you can choose a collision deductible of $500, $1,000 or $2,500 [1].**
+F14 scope     ok   rank=1 decision=ANSWER    "What about for renters?"
+      > **For renters insurance, the default deductible is $500, and this applies in all states, so I don't need to know where you live.** [1]
+F15 switch    ok   rank=1 decision=ANSWER    "What about flooding?"
+      > **No. Flood damage from rising water is not covered by the standard California homeowners policy [1].**
+F16 switch    ok   rank=1 decision=ANSWER    "Do I get personal injury protection?"
+      > **Yes, most likely.** In Texas, personal injury protection (PIP) is included with your auto policy unless you declined it in writing [1].
+F17 switch    ok   rank=1 decision=ANSWER    "What if I disagree with the decision?"
+      > If you disagree with a claim decision, you have several options:
+F18 dependent ok   rank=1 decision=ANSWER    "How long does that take?"
+      > **The change takes effect on the date you request [1].**
+F19 dependent ok   rank=1 decision=ANSWER    "What about the limit?"
+      > The default personal property limit is **$30,000**, and you can choose a higher limit of up to **$100,000** [1].
+F20 scope     ok   rank=1 decision=ANSWER    "How about Texas?"
+      > In Texas, comprehensive coverage pays for damage to your vehicle that isn't caused by a collision [1].
+F21 scope     ok   rank=1 decision=ANSWER    "And for renters?"
+      > **It's the same process for renters insurance.** You can report a renters claim 24 hours a day online, in the mobile app, or by phone using the number printed on your pol
+F22 switch    ok   rank=4 decision=ANSWER    "What about my belongings?"
+      > Yes, your belongings are covered. In California, Harborline Mutual's Homeowners plan protects your belongings [2], and personal property is covered **up to 50% of your dw
+F23 switch    ok   rank=1 decision=ANSWER    "What about the deductible for comprehensive?"
+      > In California, you can choose a **comprehensive deductible of $100, $250, or $500** [1].
+F24 switch    ok   rank=1 decision=ANSWER    "What about delivery?"
+      > **Delivery driving is treated the same way as rideshare.** In California, standard auto coverage does not apply while you're logged into a delivery app and available for 
+F25 probe     ok   rank=3 decision=ANSWER    "What about when someone else is at fault?"
+      > **Your collision coverage still applies when someone else is at fault.** It pays to repair or replace your vehicle after a crash regardless of who caused it [3].
+F26 probe     FAIL rank=1 decision=ANSWER    "Is there one for glass?"
+      wanted auto-ca#Collision coverage; cited: auto-ca#Collision coverage, auto-ca#Comprehensive coverage
+      > **I don't have information about a separate glass deductible.** The sources I have don't mention glass coverage or a glass-specific deductible.
+
+PASS 25/26   switch: 14/14  dependent: 6/6  scope: 4/4  probe: 1/2

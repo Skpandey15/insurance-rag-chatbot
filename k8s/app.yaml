@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-chatbot
+  namespace: rag-chatbot
+spec:
+  selector: { app: rag-chatbot }
+  ports:
+    - { name: http, port: 80, targetPort: 8765 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-chatbot
+  namespace: rag-chatbot
+spec:
+  replicas: 1            # conversation memory is in-process (SessionStore); >1 replica needs the Redis store first
+  strategy:
+    type: Recreate       # one pod at a time, so two copies never ingest into the same database concurrently
+  selector:
+    matchLabels: { app: rag-chatbot }
+  template:
+    metadata:
+      labels: { app: rag-chatbot }
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: pgvector/pgvector:pg17
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U rag -d ragchat; do echo waiting for postgres; sleep 2; done"]
+      containers:
+        - name: app
+          image: rag-chatbot:local
+          imagePullPolicy: IfNotPresent      # the image is loaded into the cluster by scripts/deploy-k3d.sh, never pulled
+          ports: [{ containerPort: 8765, name: http }]
+          env:
+            - { name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/ragchat" }
+            - { name: SPRING_DATASOURCE_USERNAME, value: rag }
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-password } }
+            - name: APP_ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: admin-token } }
+            # Optional: create this secret yourself to turn on Claude answers (otherwise the app runs in search mode).
+            - name: ANTHROPIC_API_KEY
+              valueFrom: { secretKeyRef: { name: anthropic-api-key, key: ANTHROPIC_API_KEY, optional: true } }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5      # the default 1s killed healthy pods when the shared Colima VM stalled
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 250m, memory: 768Mi }
+            limits: { memory: 1536Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }   # ONNX Runtime unpacks its native library here
+      volumes:
+        - { name: tmp, emptyDir: {} }

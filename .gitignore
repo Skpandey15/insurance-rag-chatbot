@@ -1,0 +1,11 @@
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+.env
+
+# Downloaded model files (run scripts/fetch-model.sh) and local build output
+models/
+study/.build/
+*.log

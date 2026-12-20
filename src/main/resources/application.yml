@@ -1,0 +1,58 @@
+server:
+  port: 8765                # not 8080/8089: those are commonly taken (e.g. by Docker/Colima port forwards)
+  address: ${SERVER_ADDRESS:127.0.0.1}   # containers set 0.0.0.0; /v1/admin/* is protected separately (see app.admin-token)
+
+spring:
+  application:
+    name: insurance-rag-chatbot
+  datasource:
+    url: jdbc:postgresql://localhost:5433/ragchat
+    username: rag           # local dev container only (see README)
+    password: rag
+    hikari:
+      connection-timeout: 3000   # fail fast (default 30s) so a database outage gives a quick 503, not a 30s hang
+  sql:
+    init:
+      mode: always          # runs schema.sql (idempotent) on every start
+  threads:
+    virtual:
+      enabled: true         # Java 21 virtual threads: cheap waiting on slow LLM calls
+
+app:
+  docs-dir: data/docs
+  eval-file: eval/golden.tsv
+  admin-token: ${APP_ADMIN_TOKEN:}   # unset = admin endpoints answer to localhost only; set = header X-Admin-Token required
+  lexicon-file: data/lexicon.tsv   # customer words -> document words; empty disables query expansion
+  ingest-on-startup: true
+
+  retrieval:
+    candidates: 20            # per retriever (vector, keyword) before fusion
+    top-k: 5                  # chunks sent to the LLM
+    rrf-k: 60                 # Reciprocal Rank Fusion constant
+    min-vector-similarity: 0.30   # confidence floor; below this we do NOT call the LLM. Tune with the eval.
+    strong-similarity: 0.60       # at/above: trust the match. Between min and strong ("gray zone"): see next line
+    min-term-coverage: 0.50       # gray zone only: share of the question's key terms that must appear in the sources (0 = off)
+
+  relevance:                  # cross-encoder step of the answer gate; thresholds chosen on tuning data, validated on a frozen holdout
+    model-dir: models/xenova-ms-marco-minilm-l6-v2   # empty/missing = key-word rule only (the pre-cross-encoder behaviour)
+    accept-score: 2.0         # some passage scores at least this: answer
+    min-coverage: 0.34        # otherwise: this share of the question's key words found in the passages ...
+    min-score: -8.0           # ... and the best passage scores at least this
+
+  chunking:
+    target-words: 150         # MiniLM truncates input at ~256 tokens, so keep chunks well under that
+    overlap-words: 25
+
+  chat:
+    history-turns: 6
+    session-ttl-minutes: 30
+    max-question-chars: 1000
+
+  llm:
+    provider: auto            # auto = Claude if ANTHROPIC_API_KEY is set, else search mode | claude | extractive
+    model: claude-opus-5-5    # change here (e.g. to a cheaper model) without touching code
+    effort: low               # chat is latency-sensitive; thinking depth is the main latency/cost lever
+    max-tokens: 4096          # thinking tokens count toward this, so don't set it too low
+    timeout-seconds: 30
+    breaker-failure-threshold: 3
+    breaker-open-seconds: 30

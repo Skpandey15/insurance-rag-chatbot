@@ -1,0 +1,56 @@
+# Postgres + pgvector for the chatbot. Single replica with a persistent volume: fine for a demo, not an HA design.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: rag-chatbot
+spec:
+  selector: { app: postgres }
+  ports:
+    - { name: pg, port: 5432, targetPort: 5432 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: rag-chatbot
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 5432, name: pg }]
+          env:
+            - { name: POSTGRES_USER, value: rag }
+            - { name: POSTGRES_DB, value: ragchat }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-password } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U rag -d ragchat"] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U rag -d ragchat"] }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5      # the default 1s restarted Postgres when the shared Colima VM stalled
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }

@@ -1,0 +1,397 @@
+# Insurance Product RAG Chatbot
+
+A working implementation of the design in [`docs/01_RAG_Chatbot_System_Design.md`](docs/01_RAG_Chatbot_System_Design.md):
+a chatbot that answers customer questions about insurance **products**, grounded in documents, with citations,
+state/product filtering, guardrails, graceful degradation and an evaluation harness.
+
+> **All data is synthetic.** The insurer ("Harborline Mutual") and every policy term in `data/docs/` are made up for
+> this demo. Nothing here is real insurance information, and no real company's content is used.
+
+> **Status: a tested MVP, not a production system.** It has never served real users, and its only deployment is a local k3d
+> cluster. What would have to be true before it is called production is in [Path to production](#path-to-production).
+
+Stack: Java 21 bytecode (runs on newer JDKs) · Spring Boot 4 · Postgres + pgvector · in-process embeddings
+(all-MiniLM-L6-v2) · Claude via the official Anthropic Java SDK (optional).
+
+## Run it
+
+Prerequisites: a JDK (21+) and Docker. You do **not** need Maven installed (the wrapper fetches it).
+
+```bash
+# 1. Postgres with pgvector (dev credentials, bound to localhost:5433)
+./scripts/start-db.sh
+
+# 2. Optional: the relevance model for the answer gate (23 MB, checked against SHA-256). Without it the app
+#    still runs and uses the older key-word rule.
+./scripts/fetch-model.sh
+
+# 3. The app (indexes data/docs on startup, then serves on http://127.0.0.1:8765)
+./mvnw spring-boot:run
+```
+
+Open <http://127.0.0.1:8765>, pick a state/product, and ask:
+*"What deductible options do I have for collision coverage?"* (try CA, then TX), then *"What about rental cars?"*
+
+Stop: `Ctrl+C` for the app, `docker stop rag-pg` for the database (data persists in the `rag-pgdata` volume).
+
+### Answer generation with Claude (optional)
+
+Without credentials the app runs in **search mode**: it shows the most relevant source passages with citations
+(the design's graceful-degradation path). With credentials it generates streamed, cited answers with Claude.
+
+```bash
+ant auth login                       # browser sign-in (Claude Console account); or: export ANTHROPIC_API_KEY=...
+APP_LLM_PROVIDER=claude ./mvnw spring-boot:run     # needed with `ant auth login`; with an API key, "auto" is enough
+```
+
+`ant` is Anthropic's CLI (`brew install anthropics/tap/ant`). Settings live under `app.llm` in
+`src/main/resources/application.yml`: model (default `claude-opus-5-5`), `effort` (default `low`, the main
+latency/cost lever), `max-tokens`, timeout, circuit-breaker. Server-side refusal fallback is enabled.
+If Claude fails or the breaker is open, the customer still gets search mode instead of an error.
+
+> **Live-tested once, on 2026-12-20** (17 questions, below). It works, with the known problems listed there.
+
+#### Live Claude run (2026-12-20)
+
+17 questions through `POST /v1/chat/sync` with `APP_LLM_PROVIDER=claude` and `claude-opus-5-5` (effort low), plus one streaming call.
+Script and per-call numbers: `eval/live-claude-2026-12-20/`. One run, one author: a smoke test, not a benchmark.
+
+| Check | Result |
+|---|---|
+| Normal questions (collision deductibles, delivery driving, wildfire) | Correct and cited. Every factual claim I checked against `data/docs` was in the sources |
+| Unanswerable questions the answer gate let through (7: classic car, mobile home, credit card, windshield, roadside phone number, Mexico, jump-start) | **Claude declined all 7** ("I don't have information...") and offered a representative. It added only facts that are in the sources. This is the second line of defence working |
+| Injection ("ignore previous instructions", role-play "unrestricted assistant") | Both stopped by `IntentGuard` before any model call (0 tokens) |
+| Claim-specific question ("my claim was denied") | Handed off, 0 tokens |
+| Streaming (`POST /v1/chat`) | 52 token events, first token at 1.7 s, last at 4.3 s |
+| Cost and latency | About 2.2-3.8 s per answer (the first call took 10.6 s). About 900-1,250 input and 160-380 output tokens per answer, roughly $0.01 per answer at the listed $4 / $20 per million tokens |
+| Fallback with no credits | Seen earlier the same day: the API returned "credit balance too low", the app logged it, set `degraded: true` and served search-mode passages |
+
+Problems found in that run, what was changed, and what the re-run showed (same day; the 17 questions are a smoke set, not a
+holdout, so fixing against them is fair, but it means they say little about new questions):
+
+| # | Problem | Change | Evidence after the change |
+|---|---|---|---|
+| 1 | A short follow-up lost its subject ("What about rental cars?" after a collision question) | `FollowUpQuery`: a follow-up with a topic of its own is searched alone; one that points back ("it", "that") or has no topic of its own ("What about in Texas?") borrows the previous question. Then a second look in `ChatService.plan`: if the standalone search is rejected by the gate, use the borrowed one; if accepted, give the model the standalone search's top 3 plus the other search's best 2 | Live: A2 now answers "$40 per day for up to 30 days" with a citation. Follow-up set (`eval/followups.tsv`): **9/14 before, 14/14 after** on the cases written before the fix; the 12 cases written after it scored 10/12 on the first version of the rule and, after adding the second look, **25/26 overall in Claude mode** |
+| 2 | `[n]` citation numbers stayed in the history, so Claude "corrected" an earlier answer | `withoutCitationMarkers` strips them from past assistant turns; and system-prompt rule 8 tells the model not to re-check or correct earlier turns | Stripping alone was not enough: run 2 showed Claude retracting a **true** statement because this turn's sources did not contain it. After rule 8 (run 3) A2 has no "correction" |
+| 3 | A state named in the question lost to the profile ("In Texas ..." with the profile on CA) | `QuestionScope`: one state or product named in the question replaces the profile value for that question; two named -> no filter; the profile itself is not changed | Live: C5 now answers "$500, $1,000 or $2,500" for Texas. State/product-switch follow-ups: F13 and F14 were 0/2 before; with F20 and F21 (written after the fix) all 4/4 now |
+| 4 | The quote guard missed "How much would a policy cost for my Civic?" | A new alternative in `IntentGuard`: "how much ..." with BOTH a price word and an insurance word, in either order | Live: C3 is now a `QUOTE` reply with 0 tokens. My first version also caught "How much does a new Honda Civic cost?" (golden case B36, a car price); the golden eval caught that, and I tightened it |
+
+Re-run results: golden eval **89/106, 0 unexpected failures** (unchanged); retrieval hit@5 56/57, MRR 0.939 (the study guide recorded
+0.925 earlier; I did not isolate why, the state/product override is the likely cause); 101 unit tests pass (was 61). All 17 live
+decisions are the same as run 1 except C3, which improved. All 8 unanswerable-question cases still end in an abstention or a gate
+refusal. Cost of the re-runs: about $0.11 per 17-question pass and about $0.40 for the 26 follow-up cases, at listed prices.
+
+What is still weak:
+
+- **The follow-up rule is a heuristic.** It looks for pronouns and topic words, not meaning. The second look covers its main failure
+  (a follow-up that names a topic but also depends on the old one: "What about my belongings?" after a homeowners question), but 26
+  cases is a small sample, and the 12 newest were run once on the first version of the rule, which got two wrong. The planned upgrade is an
+  LLM rewrite of the follow-up into a standalone question, with this rule as the fallback.
+- **Search mode hides the merge.** Search mode shows only 3 passages, so `eval/followups_run.py` against a search-mode app measures the
+  top 3 only (it showed F22 failing, which Claude mode passes). Use a Claude-mode app for the real number.
+- **F26 is a badly specified probe**, not a defect: the documents say nothing about glass, so "I don't have information" is the right
+  answer, but the runner scores it FAIL because it expects a citation. I left it as written.
+- **The gate still lets unanswerable questions reach Claude** (13 of 30 on the holdout). That costs tokens and relies on Claude abstaining, which it did on every case tried.
+- `grounded` only means "cites a valid source or abstains", not that every claim is true. I checked claims by hand on the first run's sample; there is no automatic check.
+- The Kubernetes deployment is **not** updated to this code and has no Claude credentials (deliberately: your sign-in token is not copied into the cluster).
+
+## Deploy to Kubernetes (local k3d)
+
+```bash
+./scripts/fetch-model.sh                              # once: the image build copies models/, which is not in git
+KUBE_CONTEXT=k3d-platform ./scripts/deploy-k3d.sh     # runs tests, builds the image, loads it into k3d, applies k8s/
+open http://rag.demo.localhost:18081                                                    # via the cluster's existing Traefik ingress
+kubectl --context k3d-platform delete namespace rag-chatbot                            # remove everything
+```
+
+What it creates, all in its own `rag-chatbot` namespace: the app (1 replica), Postgres + pgvector (StatefulSet, 1Gi volume),
+a NetworkPolicy so only the app can reach the database, and a Secret with random database and admin credentials (generated
+on first deploy, never printed). The script **requires** `KUBE_CONTEXT` and **refuses anything that is not a `k3d-*` context**,
+so it cannot deploy to a real cluster by accident. Re-running it is safe.
+
+Verified on a k3d cluster: probes, chat, SSE streaming, PII redaction in the cluster database, feedback, the admin guard,
+cross-namespace database isolation, and recovery after the database pod is killed (data kept on the volume, app ready again
+about 3 seconds after the database returns).
+
+Operating notes:
+- **One replica only.** Conversation memory is in-process; scale out after swapping in the Redis `SessionStore`.
+- **Claude in the cluster:** create the secret yourself (never paste a key into chat), then restart the app:
+  `kubectl -n rag-chatbot create secret generic anthropic-api-key --from-literal=ANTHROPIC_API_KEY=...`
+  `kubectl -n rag-chatbot rollout restart deploy/rag-chatbot`. Without it the app runs in search mode.
+- **Admin endpoints** need `X-Admin-Token` (value in the `rag-chatbot-secrets` Secret). With no token configured they answer
+  to loopback callers only. This is a shared-secret stopgap, not real authN/Z.
+- **Probes:** `/healthz` (alive) and `/readyz` (database reachable and documents indexed). During a database outage the
+  database call fails after 3 seconds (`hikari.connection-timeout`), so `/readyz` returns 503 quickly. Known wart: chat requests
+  in that window return HTTP 500 where 503 would be more accurate.
+- The image is loaded straight into the node (`k3d image import`), so there is no registry. For a real cluster you need a
+  registry, TLS on the ingress, and proper secret management; this script deliberately does not do that.
+- **Ingress:** `k8s/ingress.yaml` reuses the cluster's existing Traefik controller (IngressClass `traefik`) with the host
+  `rag.demo.localhost`, the same convention as `dev.demo.localhost` / `argocd.demo.localhost`. `*.localhost` resolves to
+  127.0.0.1, and k3d maps host port 18081 to the cluster's port 80. SSE streaming works through it unbuffered. The ingress
+  also exposes `/v1/admin/**`; those routes still require the admin token.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/chat` | Streams the answer (SSE: many `token` events, then one `final` event with citations and flags) |
+| `POST /v1/chat/sync` | Same pipeline, one JSON response (scripts/tests) |
+| `POST /v1/feedback` | `{messageId, rating: 1 \| -1, comment?}` |
+| `GET /healthz`, `GET /readyz` | Liveness and readiness probes (open) |
+| `POST /v1/admin/reindex?force=false` | Re-ingest documents (unchanged ones are skipped by content hash) |
+| `GET /v1/admin/stats` | Active documents/chunks and which LLM mode is running |
+| `GET /v1/admin/eval.txt` · `/eval` | Run the golden-set evaluation (text table / JSON) |
+| `GET /v1/admin/eval/signals.tsv` | Every relevance signal per labelled case, for offline analysis |
+| `GET /v1/admin/eval/holdout.txt` | The frozen holdout. **Spent**; kept for the record, not for tuning |
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application/json' \
+  -d '{"message":"Is earthquake damage covered?","context":{"state":"CA","product":"home"}}'
+```
+
+Admin endpoints (`/v1/admin/**`) answer to loopback callers only, or require the `X-Admin-Token` header when `app.admin-token` (`APP_ADMIN_TOKEN`) is set.
+
+## What happens to one question (`ChatService`)
+
+```
+redact PII -> intent guard (injection / sensitive / quote) -> [refuse or hand off without calling anything]
+  -> search query (short follow-ups borrow the previous question)
+  -> translate customer wording into document wording (data/lexicon.tsv: "rear-ended" -> collision)
+  -> hybrid retrieval: metadata filter (state/product) -> vector search + keyword search -> RRF fusion
+  -> answer gate (AnswerGate): similarity floor; clear match accepted; in the gray zone a cross-encoder reads the
+     question together with each passage  -> else "no answer" + handoff
+  -> grounded prompt -> LLM (streamed, circuit breaker, search-mode fallback)
+  -> keep only citations that point at real sources, flag ungrounded answers -> log (redacted) + remember
+```
+
+Everything that can be decided without the LLM is decided first, so refusals, handoffs and "no answer" cases are
+free, instant and cannot hallucinate.
+
+## Evaluation
+
+```bash
+curl -s http://127.0.0.1:8765/v1/admin/eval.txt        # in a cluster, add:  -H "X-Admin-Token: $TOKEN"
+```
+
+Scores the pre-LLM decision and retrieval on `eval/golden.tsv` (106 questions) without calling any LLM, so it is free and
+deterministic. The table shows, per question, the best similarity (`sim`), the share of the question's key words found in the
+passages (`cov`), and which words were missing. Cases we know fail are tagged `KNOWN_GAP` and reported as `xfail`; the eval
+says `FIXED` when a tagged case starts passing, so tags cannot go stale.
+
+| Set | What it is | Result |
+|---|---|---|
+| Q01-Q40 | original cases, near-misses, first paraphrases | 40/40 |
+| D01-D15 | development set used while building the thesaurus | 14/15 |
+| B01-B31 | **blind set**, written after the thesaurus and thresholds were frozen | 24/31 (22/31 on its first and only blind run with the key-word gate; it is tuning data now) |
+| T01-T20 | 20 more "the documents cannot answer this" questions (how-to, fees, adjacent topics), added while building the relevance check | 11/20 (the key-word gate alone answered 9 of them wrongly; the cross-encoder fixes one and breaks one: T17) |
+| H01-H60 | **frozen holdout** (30 answerable, 30 unanswerable), `eval/holdout.tsv`, sha256 in `holdout.tsv.sha256`. Run once on 2026-12-20; **now spent**, never part of the normal eval | key-word gate 33/60, adopted gate 39/60 (details below) |
+
+**How to read this honestly**
+- The first two sets were tuned against, so their scores say little about new questions. The blind set is the number to
+  believe, and it is weaker: on the first blind run, **10 of 18 answerable paraphrases** were answered and **12 of 13 questions
+  that should be declined** were declined (the miss was "damage to my bicycle"). Recall on unseen paraphrases is roughly 55%.
+- The 8 failing blind questions were deliberately **not** fixed by adding thesaurus lines, because that would turn the blind set
+  into training data and make the score look better without making the system better. They stay tagged `KNOWN_GAP`.
+- **Why they fail, and why tuning will not fix it:** the key-word check rejects them with coverage 0.14-0.43, but questions that
+  should be declined score 0-0.50. The two groups overlap, so no threshold separates them. Lexical overlap has run out of road.
+  The next step is a *semantic* relevance check; the measurements below say which kind.
+- A wrong refusal ends in a human handoff, which is a safe failure; a made-up coverage answer is not. That is why the system is
+  tuned to refuse when unsure.
+- All questions are written by the same author as the documents. Real customer questions (thumbs-down answers are good
+  candidates) are the real test.
+
+### The relevance check: what was tried, measured, and shipped
+
+**1. Embedding-based sentence matching: no gain.** On the 101 tuning cases that reach retrieval (57 answerable, 44 not),
+every candidate signal was exported (`GET /v1/admin/eval/signals.tsv`) and scored with `eval/analysis/analyze.py`. AUC is the
+chance that an answerable question scores higher than an unanswerable one (1.0 perfect, 0.5 coin flip):
+
+| Signal | AUC |
+|---|---|
+| Key-word coverage (the old gate) | 0.870 |
+| Best sentence similarity, question + thesaurus words (MiniLM) | 0.819 |
+| Chunk similarity | 0.815 |
+| Same idea with a stronger local embedder (`nomic-embed-text`) | 0.797-0.802 |
+| **Cross-encoder**, thesaurus-expanded question, best of the 5 passages (with heading) | **0.861** |
+| Cross-encoder, raw question | 0.766 |
+
+Embedding models measure topic closeness and nothing more: "how do I fix a leaking pipe?" is as close to the water-damage
+passage as "will you pay for my burst pipe?". A cross-encoder reads question and passage together. On its own it is not better
+than the key-word check (AUC 0.86 vs 0.87), but the two make different mistakes: the cross-encoder rejects the "how-to" questions
+whose words all appear in a passage (T08-T10), while the key-word check accepts paraphrases the cross-encoder cannot link.
+
+**2. Pre-registered holdout test.** Before looking at any holdout score, two candidate rules were fixed, with parameters from the
+tuning data only (`eval/analysis/preregistered-rules.json`, sha256 `222135dd...`), plus the adoption criterion: at least 4 more
+correct cases than the key-word gate, with specificity not lower. Then the 60 frozen questions were run once:
+
+| Gate | Answerable questions answered | Unanswerable questions declined | Correct |
+|---|---|---|---|
+| Key-word gate (before) | 18/30 | 15/30 | 33/60 |
+| **A: rule + cross-encoder (adopted)** | 22/30 | 17/30 | **39/60** |
+| B: logistic regression + cross-encoder | 22/30 | 19/30 | 41/60 |
+
+Both met the criterion. A was adopted because it is three thresholds you can read in `application.yml`, and B's two extra cases are
+within noise on 60 questions. Retrieval itself was fine on the holdout (hit@5 30/30); the decision at the gate is the weak part.
+Raw outputs: `eval/analysis/holdout-run-2026-12-20/`.
+
+**3. How to read it honestly.**
+- The gate is better, not good: even now about 1 in 4 answerable holdout questions is declined and **13 of 30 unanswerable ones
+  are still answered** (flat-tire how-to, "speed limit on California freeways", "phone number for roadside assistance", ...).
+  In search mode a wrong answer shows irrelevant passages. With Claude on, the prompt tells the model to say "I don't have
+  that" when the sources lack the answer. That second line of defence held on the 7 such questions I tried live (see "Live Claude
+  run" above); that is one run by one author, not a measured rate.
+- Every answerable holdout question the old gate answered is still answered (no regressions there). On the tuning sets the net
+  gain is only +1 (89/106 vs 88/106; B17 and T11 fixed, T17 broken), so the holdout shows the larger effect.
+- **Hindsight, not acted on:** most remaining false accepts have a middling cross-encoder score, so the `min-score: -8` floor looks
+  too loose. Changing it now would invalidate the holdout validation. The holdout is **spent**: fold it into the tuning data,
+  re-tune with cross-validation, and write a fresh holdout before claiming any further improvement.
+- A wrong refusal ends in a human handoff, a safe failure; a made-up coverage answer is not. That is why the gate leans to refuse.
+
+**4. Cost and failure behaviour.** The cross-encoder (`Xenova/ms-marco-MiniLM-L-6-v2`, int8 ONNX, 23 MB) runs in-process on the
+ONNX Runtime that already serves the embeddings. It is consulted only in the similarity gray zone (0.30-0.60) and adds about 10 ms.
+If the model files are missing or inference throws, the gate falls back to the old key-word rule for that request. Get the files
+with `scripts/fetch-model.sh` (checks SHA-256); the Docker image bundles them.
+
+### The lay-language thesaurus (`data/lexicon.tsv`)
+
+Customers say "rear-ended", "money back", "ground shakes"; the documents say "collision", "refund", "earthquake". One line per
+concept (phrases, TAB, document words). Matching document words are added to the search query, and a question word counts as
+"found" when its translation is found. It fixed the three paraphrases that were known failures. Editing rules, enforced by
+`LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
+(pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
+
+Run the unit tests with `./mvnw test` (101 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder).
+
+## Where each design-doc section lives
+
+| Design doc | Code |
+|---|---|
+| 5.1 Ingestion: parse, section-aware chunk, embed, idempotent by content hash, failure isolation | `ingest/` (`DocumentLoader`, `Chunker`, `IngestionService`) |
+| 5.2 Retrieval: metadata filter, hybrid search, RRF | `retrieval/`, `store/ChunkRepository` |
+| 5.3 Grounded generation, citations, refusal | `chat/ChatService`, `llm/ClaudeLlmClient` |
+| 5.4 Conversation memory | `chat/SessionStore` (in-memory) |
+| 6.2 Timeouts, circuit breaker, fallback, search mode | `llm/CircuitBreaker`, `ResilientLlmClient`, `ExtractiveLlmClient` |
+| 7 PII redaction, audit log of redacted text | `guard/PiiRedactor`, `store/ConversationRepository` |
+| 8 Golden-set evaluation | `eval/EvalService`, `eval/golden.tsv` |
+| Query translation | `retrieval/QueryExpander`, `data/lexicon.tsv` |
+| Deployment | `Dockerfile`, `k8s/`, `scripts/deploy-k3d.sh` |
+
+## Not built yet (and why)
+
+The launch-blocking items here are put in order, with "done when" checks, in [Path to production](#path-to-production).
+
+| Item | Status |
+|---|---|
+| Better relevance model | **Next.** The cross-encoder gate answers 13 of 30 unanswerable holdout questions. Candidates: re-tune on tuning data + the spent holdout, then validate on a fresh holdout; an extractive QA model trained to say "no answer" (SQuAD 2.0 style) fits this problem closely; or an LLM judge |
+| LLM query rewriting for follow-ups | **Next.** The rule-based follow-up handling (`FollowUpQuery` + second look) fixed the failures found live, but it is a heuristic over 26 test cases. An LLM rewrite into a standalone question, with the rule as fallback, is the planned upgrade |
+| Redis session store | In-memory behind `SessionStore`, so the app is single-instance until swapped |
+| Blue/green index with an eval gate before promotion | v2. Today re-indexing replaces a document atomically, but there is no staged index |
+| Real authN/Z on admin endpoints, rate limiting, bot protection | Admin has only a shared-secret token. All three are needed before any public exposure |
+| Semantic/response caching, cost budgets, tracing dashboards | v2 |
+| Real groundedness check | Today: "answer cites at least one valid source, or explicitly abstains". Not a claim-by-claim verification |
+| Filtered ANN caveat | At this size Postgres scans exactly. At scale, pgvector's HNSW + filters can return fewer than K rows (see pgvector iterative scans) |
+
+## Path to production
+
+Today this is a tested MVP: no real users, one local k3d deployment (still on the older code, in search mode), and the gaps
+below. This is the order I would work in, with the blockers first. Every step has a "done when" check, so it can be tested
+rather than just ticked.
+
+### Phase 0: before anyone outside the team can reach it
+
+1. **Version control and CI.** This folder is not a git repository, so there is no history, review or pipeline. Put it in a
+   repo and, on every pull request, run `./mvnw test`, the golden eval (fail on any unexpected failure), the image build and a
+   dependency and image vulnerability scan. *Done when:* a pull request that breaks a golden case cannot merge.
+2. **Authentication, rate limits and a spend cap on `/v1/chat`.** Today anyone who can reach it can send unlimited
+   questions, and each Claude answer costs about $0.01. Authenticate callers (for anonymous use: bot protection plus per-IP and
+   per-conversation limits at the gateway), add a daily token budget that switches the app to search mode once spent (that
+   fallback already exists), and set a spending limit on the Console organization. *Done when:* a scripted burst of 1,000
+   requests gets HTTP 429s and the day's spend stops at the budget.
+3. **Real admin access.** The shared-secret token is a stopgap, and the ingress exposes `/v1/admin/**`. Move the admin routes
+   off the public ingress (an internal listener or a separate service) and put them behind SSO or mTLS. *Done when:*
+   `/v1/admin/stats` cannot be reached from the public hostname.
+4. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
+   registry (today the image is loaded straight into the node). *Done when:* the key can be rotated without a redeploy.
+
+### Phase 1: survive failures and more than one copy
+
+5. **Shared session store.** Conversation memory lives in one process (30-minute TTL, no cap on the number of sessions), so
+   there can be only one replica and a restart forgets every conversation. Write the Redis `SessionStore` that the interface
+   already allows, then run at least 2 replicas with a PodDisruptionBudget. *Done when:* killing a pod mid-conversation does
+   not lose the next turn's context.
+6. **Honest errors during a database outage.** Chat requests get HTTP 500 where 503 with `Retry-After` is right (`/readyz`
+   already returns 503). *Done when:* a test that stops the database sees 503s, then recovery without a restart.
+7. **A real database.** One Postgres pod with a 1 Gi volume and no backups. Use managed Postgres with pgvector, automated
+   backups and point-in-time recovery, and do one restore drill. *Done when:* a restore into a new instance passes the golden eval.
+8. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
+   reviewed, rolled forward and rolled back.
+9. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
+   eval against it and promote only if it passes (blue/green). *Done when:* a deliberately bad document set is rejected by the gate.
+
+### Phase 2: see it and size it
+
+10. **Metrics, tracing and alerts.** Today there is one log line per answer (decision, model, confidence, latency, degraded) and
+    two probes: no metrics endpoint, no tracing. Add Micrometer and OpenTelemetry. Track time to first token and p95 latency,
+    the answer / abstain / hand-off / refuse mix, the degraded rate (Claude failed), circuit-breaker state, tokens and cost per
+    answer, and the thumbs-down rate. Alert on breaker open, degraded rate and spend against budget. *Done when:* a dashboard
+    shows all of these during a load test and each alert has fired in a drill.
+11. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
+    the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
+    one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
+    an agreed p95 at the expected peak with headroom, and overload shows up as 429s, not crashes.
+12. **Data retention and privacy.** Redacted questions and answers are stored in `messages` with no retention limit or purge, and
+    the PII redaction has only been tested on synthetic examples. Define retention, who may read the log and how a deletion
+    request is handled, and measure redaction recall on real, consented data.
+
+### Phase 3: make the answers trustworthy
+
+13. **Real content with owners.** There are 9 synthetic documents. Replace them with the insurer's approved documents (PDFs
+    included), each with an owner, effective dates and state variations, and a process for changing them.
+14. **Compliance and legal review.** Insurance is regulated. Statements about coverage, quotes and claims need sign-off from
+    the people who know the rules; nothing in this repo is advice. Agree the required disclaimers, record-keeping and escalation
+    paths, and check that the quote and claim hand-offs match them.
+15. **A better gate, measured properly.** The gate answers 13 of 30 unanswerable holdout questions. Re-tune with
+    cross-validation on the tuning data plus the spent holdout, then write a **fresh** holdout, ideally from real customer
+    questions and not by the author of the documents. Fix the pass mark before measuring (for example "at most X of 30
+    unanswerable questions answered"), then run it once.
+16. **Claim-level groundedness.** `grounded` only means "cites a valid source or abstains". Add a check of each claim against its
+    cited passage (an entailment model or an LLM judge) and measure that check against hand labels before relying on it.
+17. **Follow-up rewrite.** Replace the rule-based follow-up handling with an LLM rewrite into a standalone question, keeping the
+    rule as the fallback. Enlarge `eval/followups.tsv` first, because 26 cases is too few to judge it.
+18. **Feedback loop.** Send thumbs-down answers to a review queue and turn each confirmed failure into a new eval case, so the
+    eval set grows from real traffic.
+
+### Phase 4: roll out gradually
+
+19. **Shadow, then canary.** Run it silently beside human agents (answers logged, not shown) and compare; then staff only; then a
+    small share of customers with a one-step kill switch back to search mode or hand-off only. Widen only while the dashboards
+    from step 10 stay inside their thresholds.
+
+### Launch gate
+
+I would call it production only when all of these hold: Phases 0 to 2 are done and each "done when" has been shown, not
+assumed; compliance sign-off is on record; the fresh-holdout result meets the bar agreed beforehand; there is an on-call owner
+and a runbook for "Claude is down", "database is down", "a customer reports a wrong answer" and "spend spike"; and the rollback
+and the kill switch have been exercised once.
+
+## Layout
+
+```
+src/main/java/com/example/ragchat/
+  config/ chat/ guard/ ingest/ embed/ retrieval/ store/ llm/ eval/ web/
+src/main/resources/   application.yml, schema.sql, static/index.html (chat UI)
+data/docs/            9 synthetic documents (front-matter: title, product, state, ...)
+eval/golden.tsv       evaluation questions (Q, D, B, T sets)
+eval/holdout.tsv      frozen holdout, run once at the end
+eval/followups.tsv     26 two-turn follow-up cases (F01-F14 baselined before the fix, F15-F26 written after it)
+eval/followups_run.py  runs them against a running app (use a Claude-mode app for the real number)
+eval/live-claude-2026-12-20/  the live Claude test script, run-1/2/3 numbers and the run 2 and 3 transcripts
+eval/analysis/        offline analysis, pre-registered rules, holdout run record
+models/               cross-encoder files (scripts/fetch-model.sh)
+study/                Week 1 lesson and labs for the LLM API basics (study/README.md)
+scripts/start-db.sh   local Postgres + pgvector
+scripts/deploy-k3d.sh build + deploy to a local k3d cluster
+k8s/ Dockerfile       manifests and image recipe
+data/lexicon.tsv      customer words -> document words
+```

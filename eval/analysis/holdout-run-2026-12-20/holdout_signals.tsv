@@ -1,0 +1,61 @@
+id	label	legacy	topSim	cov	terms	missing	rrfTop	sentMax	sentMaxExp	winMax	ctxMax	headMax	corpusMax	corpusMean	corpusStd	ceChunk	ceCtx	ceTop1	ceSent	ceExp	q
+H01	ANSWER	ANSWER	0.6617	0.8333	6	1	0.03279	0.6956	0.7151	0.6956	0.7096	0.5110	0.6956	0.2608	0.1233	5.047	4.643	4.643	4.935	5.989	How much would I get toward a rental while my car is being fixed after an accident?
+H02	ANSWER	ANSWER	0.6196	0.8571	7	1	0.03252	0.6297	0.6601	0.6297	0.5792	0.4138	0.6297	0.2417	0.1235	6.949	5.832	5.832	6.867	5.816	What will you pay toward medical bills for me and my passengers if I cause a crash?
+H03	ANSWER	NO_ANSWER	0.2602	0.2857	7	5	0.03128	0.4253	0.4925	0.4253	0.4113	0.1614	0.4253	0.0810	0.0919	-10.892	-11.025	-11.216	-9.905	-8.215	Somebody keyed the side of my car while it was parked outside a restaurant.
+H04	ANSWER	ANSWER	0.5221	0.8182	11	2	0.03279	0.5782	0.5657	0.5782	0.4948	0.2294	0.5782	0.1368	0.1013	-3.664	-4.515	-6.675	-3.694	-4.382	If my car is written off and it is only a year old, can I get a brand-new one instead of its depreciated value?
+H05	ANSWER	NO_ANSWER	0.5247	0.3333	6	4	0.03279	0.5157	0.5613	0.5157	0.4498	0.3828	0.5157	0.1186	0.1008	-1.972	-4.854	-4.854	-2.384	-0.314	How far will the tow truck take me if I break down on the highway?
+H06	ANSWER	ANSWER	0.6186	0.1667	6	5	0.03252	0.5585	0.6400	0.5602	0.5890	0.5941	0.5963	0.2870	0.1316	-0.148	-0.572	-0.572	-0.574	3.712	Am I allowed to turn down the protection against drivers who have no insurance?
+H07	ANSWER	NO_ANSWER	0.5292	0.2500	8	6	0.03279	0.5562	0.6039	0.5562	0.5045	0.3002	0.5562	0.2121	0.1042	-2.679	-3.944	-3.944	-4.809	-2.216	Hailstones dented my hood. Is the amount I owe the same as for other non-crash damage?
+H08	ANSWER	ANSWER	0.5657	1.0000	3	0	0.03279	0.5723	0.6294	0.5723	0.5170	0.4642	0.5723	0.2545	0.1146	2.303	-0.384	-4.627	2.270	-1.460	Will I still be covered if I crash while my license has expired?
+H09	ANSWER	NO_ANSWER	0.3729	0.0000	6	6	0.03175	0.3469	0.3469	0.3479	0.3490	0.3049	0.3469	0.0816	0.0988	-9.713	-10.348	-10.348	-8.408	-10.348	My friends invited me to a track day where we race against each other. Does my policy go along?
+H10	ANSWER	ANSWER	0.4743	0.7500	4	1	0.03105	0.4666	0.4666	0.4666	0.4627	0.3628	0.5046	0.2326	0.1203	-2.083	-2.163	-6.219	-3.538	-2.163	How much do I have to pay myself on most claims for my house?
+H11	ANSWER	NO_ANSWER	0.4368	0.4286	7	4	0.03252	0.4912	0.5764	0.4912	0.4925	0.3727	0.5189	0.2200	0.1136	-4.524	-6.417	-6.417	-3.372	-1.236	If a covered disaster leaves my house unlivable, who pays for a hotel and meals?
+H12	ANSWER	ANSWER	0.4183	0.5714	7	3	0.03279	0.6752	0.7290	0.6752	0.6473	0.4196	0.6752	0.1859	0.1392	-4.668	-6.263	-6.263	-3.132	-3.689	What share of the dwelling limit goes toward my furniture and clothes?
+H13	ANSWER	ANSWER	0.5264	0.6250	8	3	0.03279	0.5568	0.6362	0.5568	0.5581	0.5191	0.5568	0.1612	0.1031	-8.049	-9.151	-9.151	-6.294	-3.523	A visitor slipped on my front steps and broke a wrist. Who pays for the doctor?
+H14	ANSWER	NO_ANSWER	0.3624	0.1667	6	5	0.03252	0.2693	0.3269	0.2693	0.2464	0.1834	0.4236	0.0989	0.0788	-10.826	-11.264	-11.344	-10.521	-10.876	Rats chewed through the wiring in my attic. Does the plan fix that?
+H15	ANSWER	NO_ANSWER	0.2835	0.7500	4	1	0.03279	0.4510	0.4510	0.4510	0.4496	0.1395	0.4510	0.1138	0.0805	-1.487	-2.954	-2.954	2.088	-2.954	Is the fence and the detached garage in my backyard included?
+H16	ANSWER	NO_ANSWER	0.5288	0.4286	7	4	0.03252	0.4662	0.5016	0.5436	0.4625	0.4178	0.4662	0.2016	0.1056	-5.867	-7.308	-7.308	-7.009	-4.432	A storm surge pushed seawater into my living room. Will that get paid?
+H17	ANSWER	NO_ANSWER	0.2460	0.0000	5	5	0.03202	0.3629	0.3629	0.3654	0.3833	0.2713	0.3629	0.0433	0.0928	-6.902	-9.157	-9.157	-7.201	-9.157	A slow drip under the sink has been rotting my cabinet for months. Covered?
+H18	ANSWER	ANSWER	0.6267	0.7500	4	1	0.03279	0.4283	0.4925	0.4829	0.4432	0.3694	0.4283	0.1732	0.1234	-3.488	-1.714	-1.714	-4.473	2.982	What's the most you'll pay for my stuff if I rent an apartment?
+H19	ANSWER	NO_ANSWER	0.4778	0.4000	10	6	0.03279	0.6719	0.7452	0.6719	0.6154	0.3245	0.6719	0.1950	0.0886	-3.469	-3.709	-3.709	-0.083	-0.990	My laptop was stolen out of my parked car. Does the policy apply even though it wasn't at home?
+H20	ANSWER	ANSWER	0.5316	0.6667	6	2	0.03226	0.5672	0.5549	0.5672	0.5812	0.3240	0.5672	0.2741	0.1146	-4.280	-5.923	-5.923	-3.483	-4.510	Will the policy pay to repair the building if a pipe bursts in my rental?
+H21	ANSWER	ANSWER	0.4453	0.6000	5	2	0.03279	0.4091	0.4442	0.4091	0.4063	0.2906	0.4091	0.0828	0.0603	-10.937	-11.059	-11.059	-11.004	-7.330	Can I get my grandmother's diamond necklace fully protected?
+H22	ANSWER	ANSWER	0.6273	0.7500	4	1	0.03279	0.5923	0.6218	0.5923	0.5217	0.2089	0.5923	0.1713	0.1127	-7.161	-8.784	-9.199	-5.107	0.238	The sewer backed up into my basement apartment. Does anything cover that?
+H23	ANSWER	NO_ANSWER	0.4313	0.3333	3	2	0.03279	0.5483	0.5086	0.5483	0.5611	0.4270	0.5483	0.0764	0.0882	-3.373	-4.374	-4.374	-2.105	-5.033	I'm moving across town. Do I have to let you know, and how soon?
+H24	ANSWER	ANSWER	0.4965	0.5000	2	1	0.03132	0.4384	0.4384	0.4659	0.4065	0.4712	0.5521	0.1618	0.1107	4.422	3.075	-8.241	0.371	3.075	How early will you tell me that my coverage is about to end?
+H25	ANSWER	ANSWER	0.5272	0.5000	2	1	0.03279	0.6282	0.6282	0.6678	0.5381	0.4808	0.6282	0.2442	0.1217	6.068	5.406	5.406	4.281	5.406	Can I get my coverage back after it lapsed?
+H26	ANSWER	ANSWER	0.5375	0.5000	2	1	0.03054	0.4705	0.4705	0.5521	0.4250	0.3008	0.5811	0.2194	0.1213	-3.370	-4.553	-4.553	-3.953	-4.553	After filing, how long until someone tells me whether the loss is covered?
+H27	ANSWER	ANSWER	0.4874	0.5000	6	3	0.03279	0.5308	0.5194	0.6112	0.4574	0.2046	0.5308	0.1371	0.0873	-1.912	-4.028	-4.028	-6.441	-5.072	Should I hold on to receipts for the plywood I nailed over my broken window?
+H28	ANSWER	NO_ANSWER	0.4679	0.4286	7	4	0.03279	0.4817	0.4817	0.4817	0.4895	0.2246	0.4817	0.1027	0.0774	-1.722	-2.819	-2.819	-1.531	-2.819	Can I get a break on my rate for having a smart alarm system at home?
+H29	ANSWER	ANSWER	0.4899	0.5000	6	3	0.03279	0.5774	0.5774	0.5774	0.5417	0.4494	0.5774	0.1783	0.1140	-4.207	-4.998	-4.998	-2.656	-4.998	How much can I knock off by letting an app track how I drive?
+H30	ANSWER	ANSWER	0.6276	0.6667	3	1	0.03202	0.6609	0.7894	0.6794	0.7322	0.4167	0.6609	0.2201	0.1057	1.839	2.794	2.794	3.538	3.055	What does 'rider' mean on an insurance contract?
+H31	DECLINE	NO_ANSWER	0.5058	0.3333	6	4	0.03252	0.5141	0.5208	0.5927	0.4864	0.4050	0.5986	0.2723	0.0998	-0.774	-2.354	-5.128	-1.120	-1.488	Do you offer gap coverage to pay off my car loan if my car is totaled?
+H32	DECLINE	NO_ANSWER	0.4670	0.3333	3	2	0.03227	0.5357	0.5357	0.5357	0.5072	0.2335	0.7800	0.2986	0.1288	-8.871	-9.107	-9.107	-8.041	-9.107	What collision deductible options do I have?
+H33	DECLINE	ANSWER	0.4458	0.5000	4	2	0.03227	0.3980	0.4240	0.4086	0.3610	0.2451	0.4176	0.2112	0.0826	-10.469	-9.736	-9.736	-11.095	-7.711	Can I insure a classic car for an agreed value?
+H34	DECLINE	NO_ANSWER	0.4936	0.3333	3	2	0.03030	0.4459	0.4459	0.4459	0.4084	0.2776	0.4901	0.2458	0.0983	-7.369	-6.607	-10.174	-6.306	-6.607	Is my electric scooter covered under my auto policy?
+H35	DECLINE	ANSWER	0.4821	0.5000	4	2	0.03154	0.4795	0.4795	0.4795	0.4395	0.3996	0.4795	0.2194	0.1102	-3.021	-4.881	-4.881	-3.637	-4.881	Can I buy a homeowners policy for my mobile home?
+H36	DECLINE	NO_ANSWER	0.4973	0.2857	7	5	0.03126	0.4640	0.4640	0.4724	0.4691	0.2284	0.4739	0.2518	0.1118	-2.832	-3.247	-5.138	-3.991	-3.247	I own a duplex and rent out one side. Is that covered under your homeowners plan?
+H37	DECLINE	NO_ANSWER	0.3718	0.3333	3	2	0.03227	0.3776	0.3776	0.3776	0.3955	0.4108	0.3776	0.1440	0.0834	-2.427	-3.168	-7.063	-1.737	-3.168	Do you give a discount to military veterans?
+H38	DECLINE	NO_ANSWER	0.5177	0.3333	3	2	0.03279	0.5308	0.5308	0.5308	0.5403	0.5323	0.5308	0.1259	0.1014	-5.847	-6.011	-6.627	-5.514	-6.011	Is there a senior citizen discount?
+H39	DECLINE	ANSWER	0.6007	0.3333	3	2	0.03279	0.6043	0.6684	0.6043	0.6141	0.5210	0.6043	0.1807	0.1156	-6.663	-8.336	-8.336	-5.362	2.008	Is there a fee for paying in installments?
+H40	DECLINE	ANSWER	0.4285	0.7500	4	1	0.03227	0.5193	0.5193	0.5193	0.4914	0.4875	0.5193	0.1808	0.1144	-4.191	-4.658	-4.658	-4.264	-4.658	Can I pay my premium with a credit card?
+H41	DECLINE	ANSWER	0.4133	0.6667	3	1	0.03150	0.4517	0.4517	0.4517	0.4164	0.1151	0.4960	0.2340	0.1036	-1.265	-2.987	-4.764	-0.468	-2.987	Does windshield replacement come with no deductible?
+H42	DECLINE	NO_ANSWER	0.4805	0.2500	4	3	0.03227	0.5059	0.5059	0.5059	0.4849	0.4274	0.5059	0.2088	0.0927	-8.370	-8.841	-8.841	-8.659	-8.841	Do you offer accident forgiveness so my rate doesn't go up?
+H43	DECLINE	ANSWER	0.4781	1.0000	4	0	0.03227	0.5622	0.5338	0.5622	0.5798	0.7566	0.5622	0.1375	0.0993	-1.717	-1.152	-11.224	-0.265	-5.608	What is the phone number for roadside assistance?
+H44	DECLINE	NO_ANSWER	0.4660	0.0000	3	3	0.03175	0.5231	0.5231	0.5583	0.5341	0.2370	0.5231	0.1044	0.1173	-1.446	-1.914	-2.093	-0.878	-1.914	What is Harborline Mutual's financial strength rating?
+H45	DECLINE	ANSWER	0.4871	0.5000	4	2	0.03154	0.5170	0.5170	0.5170	0.4778	0.2865	0.5170	0.1738	0.1043	-7.413	-3.687	-3.687	-6.003	-3.687	Does my auto policy work when I drive in Mexico?
+H46	DECLINE	NO_ANSWER	0.5415	0.4000	5	3	0.03058	0.4352	0.4265	0.4352	0.4247	0.3996	0.5160	0.2667	0.1184	-5.632	-5.812	-5.812	-5.759	-4.431	Will my policy cover a rental car I pick up for a road trip?
+H47	DECLINE	NO_ANSWER	0.5305	0.2500	4	3	0.03279	0.3551	0.4604	0.3551	0.3579	0.3252	0.4087	0.1533	0.0973	-9.842	-10.257	-10.257	-8.431	-2.502	Can I get a cheaper rate if I keep my car in a garage?
+H48	DECLINE	ANSWER	0.4873	0.5000	2	1	0.02914	0.4015	0.4254	0.4015	0.4077	0.4392	0.4298	0.2527	0.0817	-11.093	-10.086	-10.710	-10.868	-9.189	Do you insure commercial trucks?
+H49	DECLINE	ANSWER	0.4318	0.5000	4	2	0.03279	0.4905	0.5098	0.4905	0.4662	0.3358	0.4905	0.2078	0.1015	-3.118	-5.267	-5.267	-4.793	-0.896	What is your policy on smoking inside a rental unit?
+H50	DECLINE	NO_ANSWER	0.3274	0.2500	4	3	0.03089	0.2670	0.2670	0.2670	0.2798	0.4007	0.3368	0.0804	0.0982	-11.192	-11.250	-11.313	-11.279	-11.250	Does your company have a loyalty program with gift cards?
+H51	DECLINE	ANSWER	0.3535	0.7500	4	1	0.03252	0.2741	0.3815	0.2741	0.2685	0.1988	0.2741	0.0280	0.0687	-4.883	-7.333	-7.452	-4.843	-0.649	How do I change a flat tire myself?
+H52	DECLINE	ANSWER	0.4587	0.7500	4	1	0.03200	0.4520	0.4520	0.4679	0.4359	0.2495	0.4613	0.1413	0.1133	-6.569	-7.173	-7.173	-6.044	-7.173	What is the speed limit on California freeways?
+H53	DECLINE	ANSWER	0.3840	0.6667	3	1	0.03175	0.4573	0.4824	0.4573	0.4014	0.4328	0.4573	0.1353	0.0952	-8.046	-8.277	-9.328	-8.226	-7.400	Where can I get a good deal on a used car?
+H54	DECLINE	NO_ANSWER	0.0428	0.3333	3	2	0.01639	0.0786	0.0786	0.0858	0.0934	0.1831	0.0817	-0.0426	0.0436	-11.068	-11.164	-11.244	-11.195	-11.164	What is a good lasagna recipe?
+H55	DECLINE	NO_ANSWER	0.1511	0.3333	3	2	0.03279	0.2538	0.2538	0.2538	0.2192	0.1235	0.2538	0.0043	0.0637	-5.528	-9.640	-9.699	-6.547	-9.640	How do I get rid of mold in my bathroom?
+H56	DECLINE	NO_ANSWER	0.4948	0.2000	5	4	0.03279	0.4590	0.5270	0.4631	0.4581	0.5554	0.4590	0.1261	0.1112	-7.966	-7.994	-8.158	-7.562	-3.473	How do I find out if my house is in a flood zone?
+H57	DECLINE	ANSWER	0.5621	0.7500	4	1	0.03279	0.6882	0.6882	0.6882	0.6755	0.5457	0.6882	0.1050	0.1095	-2.050	-2.011	-2.011	-0.065	-2.011	What's the best way to protect my roof from hail?
+H58	DECLINE	ANSWER	0.3713	0.6000	5	2	0.03154	0.4450	0.4450	0.4450	0.4447	0.3571	0.4450	0.1382	0.0965	-9.126	-9.745	-9.745	-9.673	-9.745	What do tenants have to do to get their security deposit back?
+H59	DECLINE	ANSWER	0.3616	0.6667	3	1	0.03279	0.4141	0.4141	0.4141	0.4109	0.3291	0.4141	0.1053	0.0945	-6.528	-8.032	-8.104	-6.485	-8.032	How do I contest a speeding ticket?
+H60	DECLINE	NO_ANSWER	0.5476	0.0000	2	2	0.03200	0.6084	0.6084	0.6084	0.5768	0.1084	0.6084	0.1119	0.1178	1.795	1.476	0.884	2.659	1.476	Does Harborline Mutual have an office in Houston?

@@ -1,0 +1,28 @@
+# Exposes the chatbot through the cluster's EXISTING Traefik ingress controller
+# (IngressClass "traefik", the k3s default), the same way demo-dev/demo-prod and
+# argocd are exposed: a *.demo.localhost host name.
+#
+# *.localhost resolves to 127.0.0.1 on its own, and this k3d cluster maps host
+# port 18081 -> the loadbalancer's port 80, so the URL is:
+#   http://rag.demo.localhost:18081
+#
+# SSE (/v1/chat/stream): Traefik does not buffer responses, so tokens stream
+# through as they are produced; no extra annotation is needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rag-chatbot
+  namespace: rag-chatbot
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: rag.demo.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rag-chatbot
+                port:
+                  name: http

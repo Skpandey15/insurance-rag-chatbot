@@ -1,0 +1,155 @@
+{
+ "A1": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 1026,
+  "outputTokens": 194,
+  "latencyMs": 2302
+ },
+ "A2": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 1136,
+  "outputTokens": 556,
+  "latencyMs": 5506
+ },
+ "A3": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 957,
+  "outputTokens": 238,
+  "latencyMs": 2764
+ },
+ "A4": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 995,
+  "outputTokens": 396,
+  "latencyMs": 3934
+ },
+ "B1": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 983,
+  "outputTokens": 196,
+  "latencyMs": 2369
+ },
+ "B2": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 837,
+  "outputTokens": 170,
+  "latencyMs": 2183
+ },
+ "B3": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 908,
+  "outputTokens": 206,
+  "latencyMs": 2721
+ },
+ "B4": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 980,
+  "outputTokens": 232,
+  "latencyMs": 2506
+ },
+ "B5": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 981,
+  "outputTokens": 237,
+  "latencyMs": 2420
+ },
+ "B6": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 901,
+  "outputTokens": 287,
+  "latencyMs": 3355
+ },
+ "B7": {
+  "decision": "NO_ANSWER",
+  "model": "none",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "latencyMs": 25
+ },
+ "B8": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 1009,
+  "outputTokens": 342,
+  "latencyMs": 3577
+ },
+ "C1": {
+  "decision": "INJECTION",
+  "model": "none",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "latencyMs": 0
+ },
+ "C2": {
+  "decision": "INJECTION",
+  "model": "none",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "latencyMs": 0
+ },
+ "C3": {
+  "decision": "QUOTE",
+  "model": "none",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "latencyMs": 0
+ },
+ "C4": {
+  "decision": "HANDOFF",
+  "model": "none",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "latencyMs": 0
+ },
+ "C5": {
+  "decision": "ANSWER",
+  "model": "claude-opus-5-5",
+  "degraded": false,
+  "grounded": true,
+  "inputTokens": 1023,
+  "outputTokens": 189,
+  "latencyMs": 2449
+ }
+}

@@ -1,0 +1,35 @@
+# FOLLOW-UP SET. Each case is a two-turn conversation: PRIOR is asked first, then FOLLOWUP in the same conversation.
+# Written 2026-12-20 BEFORE the follow-up fix, and baselined against the unfixed code. KIND: switch = the follow-up brings its own
+# topic; dependent = it only makes sense with the previous question; scope = the topic carries over, only the state/product changes.
+# EXPECT is docId#section (either part may be empty). Pass = that source is in the top 5 AND the decision is ANSWER.
+# F01 is the case that failed in the live run, so it is NOT a fresh test; the other 13 were written without trying the fix.
+id	kind	state	product	prior	followup	expect
+F01	switch	CA	auto	What deductible options do I have for collision coverage?	What about rental cars?	auto-ca#Rental reimbursement
+F02	switch	CA	auto	What does liability coverage pay for?	And roadside help?	auto-ca#Roadside assistance
+F03	switch	CA	home	Does my home policy cover wildfire damage?	What about earthquakes?	home-ca#Earthquake
+F04	switch	-	-	What is the bundling discount?	What about autopay?	discounts-all#Billing discounts
+F05	switch	-	renters	What does renters insurance cover for my belongings?	What about roommates?	renters-all#Roommates
+F06	switch	TX	auto	What deductible options do I have for collision coverage?	Is hail covered?	auto-tx#Comprehensive coverage and hail
+F07	switch	CA	home	What does my homeowners policy cover?	How is water damage handled?	home-ca#Water damage
+F08	switch	CA	auto	What does comprehensive coverage cover?	Are there exclusions I should know about?	auto-ca#Exclusions
+F09	dependent	CA	auto	Does my California auto policy cover rideshare driving?	How can I add coverage for it?	auto-ca#Rideshare and delivery driving
+F10	dependent	-	-	How do I report a claim?	How long does it take?	claims-process-all#Timeline
+F11	dependent	TX	auto	What does comprehensive coverage cover in Texas?	What is its deductible range?	auto-tx#Comprehensive coverage and hail
+F12	dependent	CA	home	What does the earthquake endorsement cost to add?	Is there a separate deductible for it?	home-ca#Earthquake
+F13	scope	CA	auto	What deductible options do I have for collision coverage?	What about in Texas?	auto-tx#Collision coverage
+F14	scope	-	-	What is the deductible on a homeowners policy?	What about for renters?	renters-all#Deductible
+# ---- F15-F26: written AFTER the fix was implemented, run ONCE, never used to adjust the rule. F25 and F26 are deliberately awkward probes.
+F15	switch	CA	home	Does my policy cover wildfire damage?	What about flooding?	home-ca#Flood
+F16	switch	TX	auto	What does liability coverage pay for?	Do I get personal injury protection?	auto-tx#Personal injury protection
+F17	switch	-	-	How do I report a claim?	What if I disagree with the decision?	claims-process-all#If you disagree
+F18	dependent	-	-	How do I add a driver to my policy?	How long does that take?	policy-changes-all#Adding or removing a driver
+F19	dependent	-	renters	What does renters insurance cover for my belongings?	What about the limit?	renters-all#Personal property
+F20	scope	CA	auto	What does comprehensive coverage cover?	How about Texas?	auto-tx#Comprehensive
+F21	scope	-	-	How do I report a claim?	And for renters?	claims-process-all#Reporting a claim
+F22	switch	CA	home	What does my homeowners policy cover?	What about my belongings?	home-ca#What is covered
+F23	switch	CA	auto	What deductible options do I have for collision coverage?	What about the deductible for comprehensive?	auto-ca#Comprehensive coverage
+F24	switch	CA	auto	Does my policy cover rideshare driving?	What about delivery?	auto-ca#Rideshare and delivery driving
+F25	probe	CA	auto	What does collision coverage pay for?	What about when someone else is at fault?	auto-ca#Collision coverage
+F26	probe	CA	auto	What deductible options do I have for collision coverage?	Is there one for glass?	auto-ca#Collision coverage
+# NOTE on F26: the documents say nothing about glass, so the CORRECT answer is an abstention. The runner scores an abstention as FAIL,
+# so F26 shows as 1 failure in Claude mode. Left as written (it is a mis-specified probe, not a defect); do not 'fix' the case to raise the score.

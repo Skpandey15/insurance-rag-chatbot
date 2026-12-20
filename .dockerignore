@@ -1,0 +1,10 @@
+target
+.git
+.idea
+*.iml
+.mvn
+mvnw
+mvnw.cmd
+k8s
+scripts
+README.md

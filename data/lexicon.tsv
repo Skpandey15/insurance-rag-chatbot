@@ -1,0 +1,80 @@
+# Lay-language thesaurus: how customers say it  ->  how our documents say it.
+# Format: phrase, phrase, ...  <TAB>  document terms.  Matching ignores case and simple endings (crash/crashed).
+# Effect: the document terms are added to the search query, and a question word counts as 'found' in the passages
+# when its document term is found (see QueryExpander, LexicalCoverage).
+#
+# Rules for editing:
+#  1. Point only at words the documents really use (LexiconConsistencyTest checks this).
+#  2. Do NOT add phrases for things we do not cover (pets, motorcycles, boats, ...). Leaving them out is what
+#     keeps those questions ending in 'I don't have that' instead of an invented answer.
+#  3. Prefer specific phrases over generic words ('rear-ended' yes, 'thing' no): a generic trigger fires on
+#     unrelated questions and quietly widens what the bot will attempt to answer.
+#  4. After any change run the eval and read the NO_ANSWER rows first.
+
+# ---- AUTO
+rear-ended, rear ended, fender bender, hit from behind, ran into me, hit my car, crashed, crash, wreck, wrecked, smashed into, bumped into, t-boned, sideswiped, collided, car accident	collision accident
+deer, moose, elk, hit an animal, hit a deer, wildlife	animal comprehensive
+broke into, broken into, break in, break-in, burglar, burglary, burglarized, robbed, stole, stolen, steal, thief, thieves	theft
+vandalized, vandalised, keyed, graffiti, slashed tires, smashed window	vandalism
+totaled, totalled, write off, written off, beyond repair, not worth fixing	total loss
+towed, tow truck, flat tire, dead battery, jump start, locked out, locked my keys, ran out of gas, stranded, broke down	roadside towing lockout
+loaner, courtesy car, replacement car, borrow a car, rent a car, car rental	rental reimbursement
+uninsured driver, no insurance, without insurance, hit and run, hit-and-run	uninsured motorist
+injured, hurt, hospital, doctor, ambulance, whiplash, medical bills	medical injury
+uber, lyft, doordash, grubhub, instacart, food delivery, gig work, side gig, ride share	rideshare delivery
+at fault, my fault, not my fault, other driver, other person, someone else's car, their car, hit someone	liability fault
+out of pocket, out-of-pocket, my share, pay first, before insurance pays, before you start paying, before you pay, before coverage kicks in	deductible
+fix, fixed, fixing, mend, body shop, mechanic	repair
+car, cars, automobile, truck, suv, minivan, sedan, pickup	vehicle
+teenager, teen, teenage, new driver, got her license, got his license, got my license, got their license, learner permit, learners permit, add my son, add my daughter, add my wife, add my husband, add my spouse, add a family member, borrow my car, lend my car, let a friend drive, let someone drive, someone else drive	driver adding license
+hailstorm, hailstones, hail storm	hail
+what is my car worth, how much is my car worth, market value, blue book, kelley blue book, book value	actual cash value market
+
+# ---- POLICY CHANGES, PAYMENTS, RENEWAL
+forgot to pay, missed a payment, missed my payment, missed payment, late on payment, overdue, past due, didn't pay, did not pay, haven't paid, paid late, pay late, bill is late	late payment grace lapse
+stop my insurance, stop my policy, end my policy, end my insurance, quit, drop my policy, drop my insurance, drop my coverage, terminate, cancel, cancelled, canceled, switching companies, switch companies	cancel cancelling cancellation
+money back, my money back, refunded, prorated, pro rated, unused portion	refund premium
+moved, move, moves, relocating, relocated, new address, changed address, change of address	moving address
+renew, renews, renewed, expire, expires, expiring, expiry, expiration, term ends, end date	renewal
+auto pay, auto-pay, automatic payment, direct debit, recurring payment, pay automatically	autopay automatic payments
+installments, installment, pay monthly, split payments, pay in installments	payment options monthly
+monthly bill, monthly cost, what i pay each month, what i pay every month	premium monthly
+
+# ---- DISCOUNTS
+save money, saving money, save on, savings, cheaper, cheap, lower my bill, lower my premium, lower my rate, lower the cost, reduce my bill, reduce my premium, cut costs, price break, pay less, less expensive	discount discounts
+house and car, car and house, car and home, home and car, home and auto, auto and home, auto and renters, renters and auto, multiple policies, more than one policy, two policies, combine, combined, package, packaged, also have a house, also have a home, also have a car, also have renters, another policy with you	bundling bundle discount
+good driver, safe driver, safe driving, clean record, no accidents, no tickets, no claims, never filed a claim, accident free, claim free	claims free driving discount
+paperless, e-bill, online billing, pay online, pay in full, paid in full	billing paperless discount
+
+# ---- CLAIMS
+file a claim, make a claim, start a claim, open a claim, submit a claim, report a claim, report an accident, who do i call, who should i call, who to call, whom to call, how do i report	report claim reporting
+how long does it take, how long will it take, how soon, how quickly, when will i get paid, when will i hear	timeline days
+inspector, appraiser, appraisal, come out and look	adjuster estimate
+unfair, not happy, unhappy, appeal, push back, challenge, complaint, complain, argue, dispute, disputed	disagree decision contests review
+pictures, pics, evidence, proof, receipts, documentation	photos documents
+temporary repairs, prevent more damage, stop further damage, tarp, board up	protecting property repairs
+
+# ---- HOME AND RENTERS
+ground shakes, ground shaking, shaking, quake, tremor, seismic, aftershock, fault line	earthquake
+brush fire, forest fire, bushfire, bush fire, wild fire, fire season, smoke damage	wildfire fire
+burns down, burn down, burned down, burnt down, house fire, caught fire, on fire	fire dwelling rebuild
+flooded, flooding, basement, filled with water, water in my, water came in, rising water, overflowed, overflowing, river, creek, storm surge, heavy rain, downpour, rainwater, sump	flood water damage
+burst pipe, pipe burst, pipe broke, leaky, plumbing, water heater, appliance, dishwasher, washing machine, sewage	water damage burst leaks
+full price, full value, brand new, new for old, pay for a new one, what it cost new	replacement cost
+really old, very old, older, aged, wear and tear, worn out, depreciated	actual cash value depreciation
+tree fell, fallen tree, branch fell, tree branch, tree limb, lightning, struck by lightning	falling objects storm
+tornado, twister, windstorm, high winds, tropical storm, cyclone, named storm	wind storm hurricane
+foundation crack, cracked foundation, cracks in the wall, settling, sinking house, house sinking	foundation
+shed, gazebo, pool house, guest house, backyard building, workshop	other structures detached
+guest, guests, visitor, slipped, tripped, sued, lawsuit, sue me, someone got hurt	liability medical guests
+jewellery, necklace, engagement ring, diamond, antiques, artwork, collectibles, expensive items, high value	valuable items jewelry
+phone, laptop, computer, tablet, tv, television, ipad, electronics, furniture, clothes, clothing, my stuff, my things, possessions, my contents	personal property belongings
+kicked out, can't live, cant live, hotel, temporary housing, somewhere to stay, place to stay, displaced, uninhabitable	loss of use living
+flatmate, housemate, share an apartment, shared apartment, share my apartment, someone living with me	roommates
+
+# ---- GENERAL
+not covered, isn't covered, doesn't cover, doesn't include, excluded, left out, fine print	exclusions excluded
+maximum, cap, ceiling, most you will pay, most you pay, upper limit, how much will you pay	limit limits maximum
+add-on, add on, extra coverage, optional extras, upgrade, rider, riders	endorsement optional additional
+# ---- WHERE THE CUSTOMER LIVES
+apartment, apartments, condo, condominium, flat, rental unit, rented place, rented home	renters

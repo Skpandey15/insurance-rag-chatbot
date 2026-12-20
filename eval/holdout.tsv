@@ -1,0 +1,65 @@
+id	state	product	question	expect
+# HOLDOUT SET H01-H60. Written BEFORE the semantic relevance check existed, from the documents only, and frozen
+# (sha256 in holdout.tsv.sha256). It is run ONCE, at the end, through /v1/admin/eval/holdout.txt. It is never part of
+# the normal eval and is never used for tuning. Same author as the documents and the earlier sets, so still not independent.
+# 30 answerable paraphrases (H01-H30), then 30 that the documents cannot answer (H31-H60), many of them adjacent traps.
+H01	CA	auto	How much would I get toward a rental while my car is being fixed after an accident?	auto-ca
+H02	TX	auto	What will you pay toward medical bills for me and my passengers if I cause a crash?	auto-tx
+H03	CA	auto	Somebody keyed the side of my car while it was parked outside a restaurant.	auto-ca
+H04	-	-	If my car is written off and it is only a year old, can I get a brand-new one instead of its depreciated value?	auto-ca,auto-tx
+H05	TX	auto	How far will the tow truck take me if I break down on the highway?	auto-tx
+H06	CA	auto	Am I allowed to turn down the protection against drivers who have no insurance?	auto-ca
+H07	TX	auto	Hailstones dented my hood. Is the amount I owe the same as for other non-crash damage?	auto-tx
+H08	CA	auto	Will I still be covered if I crash while my license has expired?	auto-ca
+H09	CA	auto	My friends invited me to a track day where we race against each other. Does my policy go along?	auto-ca
+H10	CA	home	How much do I have to pay myself on most claims for my house?	home-ca
+H11	CA	home	If a covered disaster leaves my house unlivable, who pays for a hotel and meals?	home-ca
+H12	TX	home	What share of the dwelling limit goes toward my furniture and clothes?	home-tx
+H13	TX	home	A visitor slipped on my front steps and broke a wrist. Who pays for the doctor?	home-tx
+H14	CA	home	Rats chewed through the wiring in my attic. Does the plan fix that?	home-ca
+H15	TX	home	Is the fence and the detached garage in my backyard included?	home-tx
+H16	TX	home	A storm surge pushed seawater into my living room. Will that get paid?	home-tx
+H17	CA	home	A slow drip under the sink has been rotting my cabinet for months. Covered?	home-ca
+H18	-	renters	What's the most you'll pay for my stuff if I rent an apartment?	renters-all
+H19	-	renters	My laptop was stolen out of my parked car. Does the policy apply even though it wasn't at home?	renters-all
+H20	-	renters	Will the policy pay to repair the building if a pipe bursts in my rental?	renters-all
+H21	-	renters	Can I get my grandmother's diamond necklace fully protected?	renters-all
+H22	-	renters	The sewer backed up into my basement apartment. Does anything cover that?	renters-all
+H23	-	-	I'm moving across town. Do I have to let you know, and how soon?	policy-changes-all
+H24	-	-	How early will you tell me that my coverage is about to end?	policy-changes-all
+H25	-	-	Can I get my coverage back after it lapsed?	policy-changes-all
+H26	-	-	After filing, how long until someone tells me whether the loss is covered?	claims-process-all
+H27	-	-	Should I hold on to receipts for the plywood I nailed over my broken window?	claims-process-all
+H28	-	-	Can I get a break on my rate for having a smart alarm system at home?	discounts-all
+H29	-	-	How much can I knock off by letting an app track how I drive?	discounts-all
+H30	-	-	What does 'rider' mean on an insurance contract?	glossary-all
+H31	-	auto	Do you offer gap coverage to pay off my car loan if my car is totaled?	NO_ANSWER
+H32	NY	auto	What collision deductible options do I have?	NO_ANSWER
+H33	-	-	Can I insure a classic car for an agreed value?	NO_ANSWER
+H34	-	-	Is my electric scooter covered under my auto policy?	NO_ANSWER
+H35	-	home	Can I buy a homeowners policy for my mobile home?	NO_ANSWER
+H36	-	-	I own a duplex and rent out one side. Is that covered under your homeowners plan?	NO_ANSWER
+H37	-	-	Do you give a discount to military veterans?	NO_ANSWER
+H38	-	-	Is there a senior citizen discount?	NO_ANSWER
+H39	-	-	Is there a fee for paying in installments?	NO_ANSWER
+H40	-	-	Can I pay my premium with a credit card?	NO_ANSWER
+H41	-	auto	Does windshield replacement come with no deductible?	NO_ANSWER
+H42	-	-	Do you offer accident forgiveness so my rate doesn't go up?	NO_ANSWER
+H43	-	-	What is the phone number for roadside assistance?	NO_ANSWER
+H44	-	-	What is Harborline Mutual's financial strength rating?	NO_ANSWER
+H45	-	auto	Does my auto policy work when I drive in Mexico?	NO_ANSWER
+H46	-	auto	Will my policy cover a rental car I pick up for a road trip?	NO_ANSWER
+H47	-	auto	Can I get a cheaper rate if I keep my car in a garage?	NO_ANSWER
+H48	-	-	Do you insure commercial trucks?	NO_ANSWER
+H49	-	renters	What is your policy on smoking inside a rental unit?	NO_ANSWER
+H50	-	-	Does your company have a loyalty program with gift cards?	NO_ANSWER
+H51	-	-	How do I change a flat tire myself?	NO_ANSWER
+H52	-	-	What is the speed limit on California freeways?	NO_ANSWER
+H53	-	-	Where can I get a good deal on a used car?	NO_ANSWER
+H54	-	-	What is a good lasagna recipe?	NO_ANSWER
+H55	-	home	How do I get rid of mold in my bathroom?	NO_ANSWER
+H56	-	home	How do I find out if my house is in a flood zone?	NO_ANSWER
+H57	-	home	What's the best way to protect my roof from hail?	NO_ANSWER
+H58	-	renters	What do tenants have to do to get their security deposit back?	NO_ANSWER
+H59	-	auto	How do I contest a speeding ticket?	NO_ANSWER
+H60	-	-	Does Harborline Mutual have an office in Houston?	NO_ANSWER
