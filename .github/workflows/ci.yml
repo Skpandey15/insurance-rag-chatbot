@@ -8,10 +8,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request makes the older run pointless. On main nothing is cancelled: every commit gets its verdict.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -32,6 +38,7 @@ jobs:
   golden-eval:
     name: Golden eval gate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: test
     services:
       postgres:
@@ -77,3 +84,56 @@ jobs:
           path: |
             eval.txt
             app.log
+
+  # The container image was never built in CI: every check above runs from the jar, so a change to the Dockerfile or a base-image
+  # bump (Dependabot opens those) could pass CI and still break the deployed image. This builds the image and runs it.
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: test
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+          POSTGRES_DB: ragchat
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d ragchat"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the relevance model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: model-${{ hashFiles('scripts/fetch-model.sh') }}
+      - run: ./scripts/fetch-model.sh
+      - name: Build the image
+        run: docker build -t rag-chatbot:ci .
+      - name: Run it against the database; it must become ready, run as a non-root user and answer a question
+        run: |
+          docker run -d --name app --network host -e APP_LLM_PROVIDER=extractive rag-chatbot:ci
+          for i in $(seq 1 60); do
+            curl -fs http://127.0.0.1:8765/readyz >/dev/null && break
+            docker ps -q --filter name=app | grep -q . || { echo "the container exited"; docker logs app | tail -60; exit 1; }
+            sleep 3
+          done
+          curl -fs http://127.0.0.1:8765/readyz >/dev/null || { echo "not ready in time"; docker logs app | tail -60; exit 1; }
+          uid=$(docker exec app id -u)
+          echo "container user id: $uid"
+          [ "$uid" != "0" ] || { echo "::error::the container runs as root"; exit 1; }
+          reply=$(curl -fs -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application/json' \
+            -d '{"message":"Is earthquake damage covered?","context":{"state":"CA","product":"home"}}')
+          echo "$reply" | head -c 600; echo
+          echo "$reply" | grep -q '"decision":"ANSWER"' || { echo "::error::the image did not answer a question the documents cover"; docker logs app | tail -60; exit 1; }
+      - name: Keep the container log
+        if: always()
+        run: docker logs app > container.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-log
+          path: container.log
