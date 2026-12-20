@@ -26,11 +26,32 @@ class SessionTest {
 
     @Test
     void aRestoredSessionKeepsItsSubjectStateAndTurns() {
-        Session s = Session.restore(List.of(new Turn("user", "hello"), new Turn("assistant", "hi")), "CA", "auto", "the subject");
+        Session s = Session.restore(List.of(new Turn("user", "hello"), new Turn("assistant", "hi")), "CA", "auto", "the subject", "owner-1");
         assertThat(s.subject()).isEqualTo("the subject");
         assertThat(s.state()).isEqualTo("CA");
         assertThat(s.product()).isEqualTo("auto");
+        assertThat(s.owner()).isEqualTo("owner-1");
         assertThat(s.recentTurns(10)).hasSize(2);
+    }
+
+    @Test
+    void theFirstClaimOnAConversationWinsAndIsNeverChanged() {
+        Session s = new Session();
+        assertThat(s.owner()).isNull();
+        s.claim(null);
+        s.claim("  ");
+        assertThat(s.owner()).isNull();
+        s.claim("alice");
+        s.claim("mallory");
+        assertThat(s.owner()).isEqualTo("alice");
+    }
+
+    @Test
+    void hasTurnsTellsAFreshSessionFromAnUsedOne() {
+        Session s = new Session();
+        assertThat(s.hasTurns()).isFalse();
+        s.addExchange("q", "a");
+        assertThat(s.hasTurns()).isTrue();
     }
 
     @Test

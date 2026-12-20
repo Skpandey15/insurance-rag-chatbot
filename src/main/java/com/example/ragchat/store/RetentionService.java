@@ -98,6 +98,25 @@ public class RetentionService {
      * Erases everything stored about one conversation (a customer's deletion request): feedback, messages and the
      * conversation record. The caller removes any live session separately.
      */
+    /**
+     * Erases everything stored about one signed-in caller: every conversation they own, its messages and feedback. The
+     * live sessions are the session store's job ({@code SessionStore#removeByOwner}). Conversations opened while
+     * authentication was off have no owner and are not found by this.
+     */
+    public Report eraseOwner(String owner) {
+        Map<String, Object> row = jdbc.queryForMap(
+                """
+                WITH conv AS (SELECT conv_id FROM conversations WHERE owner = ?),
+                fb AS (
+                    DELETE FROM feedback WHERE msg_id IN (SELECT msg_id FROM messages WHERE conv_id IN (SELECT conv_id FROM conv)) RETURNING 1),
+                msg AS (DELETE FROM messages WHERE conv_id IN (SELECT conv_id FROM conv) RETURNING 1)
+                SELECT (SELECT count(*) FROM fb) AS feedback, (SELECT count(*) FROM msg) AS messages
+                """,
+                owner);
+        int conversations = jdbc.update("DELETE FROM conversations WHERE owner = ?", owner);
+        return new Report(((Number) row.get("feedback")).intValue(), ((Number) row.get("messages")).intValue(), conversations);
+    }
+
     public Report eraseConversation(String convId) {
         Map<String, Object> row = jdbc.queryForMap(
                 """

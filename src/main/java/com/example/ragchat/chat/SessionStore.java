@@ -19,4 +19,9 @@ public interface SessionStore {
 
     /** Forgets one conversation now (a customer's deletion request). */
     default void remove(String conversationId) {}
+
+    /** Forgets every live conversation of one signed-in caller (an erasure request). Returns how many. */
+    default int removeByOwner(String owner) {
+        return 0;
+    }
 }

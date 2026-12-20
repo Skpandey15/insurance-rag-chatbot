@@ -80,6 +80,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- The conversation's pinned subject (see FollowUpQuery). A column added later, so existing databases get it here. Nullable, and
 -- the upsert of an older build does not touch it, so a rolling update can run old and new pods side by side.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS subject TEXT;
+
+-- Who a conversation belongs to when caller authentication is on (app.auth.mode=jwt): a hash of issuer and subject, never the
+-- identifier itself. NULL = opened while authentication was off. Nullable and untouched by older builds, like subject above.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner TEXT;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS owner TEXT;
+CREATE INDEX IF NOT EXISTS conversations_owner_idx ON conversations (owner) WHERE owner IS NOT NULL;
+CREATE INDEX IF NOT EXISTS sessions_owner_idx ON sessions (owner) WHERE owner IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sessions_updated_idx ON sessions (updated_at);
 
 -- Indexes the retention purge and the erase-one-conversation request need (without them each delete scans the table).

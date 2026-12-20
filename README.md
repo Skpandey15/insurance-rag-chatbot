@@ -161,6 +161,7 @@ Operating notes:
 | `POST /v1/chat/sync` | Same pipeline, one JSON response (scripts/tests) |
 | `POST /v1/feedback` | `{messageId, rating: 1 \| -1, comment?}` |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness probes (open) |
+| `POST /v1/admin/owners/erase` | `{sub, iss?}`: erase everything stored for one signed-in caller (only when `app.auth.mode=jwt`; see Caller authentication) |
 | `POST /v1/admin/reindex?force=false` | Re-ingest documents (unchanged ones are skipped by content hash) |
 | `GET /v1/admin/stats` | Active documents/chunks and which LLM mode is running |
 | `POST /v1/admin/retention/run` | Run the retention purge now (see "What is stored, and for how long") |
@@ -176,6 +177,40 @@ curl -s -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application
 
 Admin endpoints (`/v1/admin/**`) answer to loopback callers only, or require the `X-Admin-Token` header when `app.admin-token` (`APP_ADMIN_TOKEN`) is set.
 
+### Caller authentication (`app.auth`, off by default)
+
+`app.auth.mode` is `"off"` (the default, and what the k3d cluster runs) or `"jwt"`. Write the value **in quotes** in YAML: unquoted
+`off` is the boolean `false`, and the app refuses to start on anything that is not exactly `off` or `jwt`, so a typo never leaves
+the service open by accident. In `jwt` mode every `/v1/**` call except `/v1/admin/**` needs `Authorization: Bearer <token>`;
+the probes and the page stay open and admin keeps its own guard.
+
+| Setting (env) | Meaning |
+|---|---|
+| `app.auth.jwt.algorithm` | `HS256` (shared secret) or `RS256` (public key). Nothing else is accepted, and the token's header must name exactly this one |
+| `app.auth.jwt.hmac-secret` (`APP_AUTH_JWT_HMACSECRET`) | HS256 secret, at least 32 bytes. Put it in a Secret, not in git |
+| `app.auth.jwt.public-key` (`APP_AUTH_JWT_PUBLICKEY`) | RS256 public key (PEM or base64 DER), at least 2048 bits |
+| `app.auth.jwt.issuer`, `audience` | Checked when set (set both in real use) |
+| `app.auth.jwt.clock-skew-seconds` (30), `max-token-chars` (4096) | |
+
+What it does: a missing, malformed, expired, unsigned or wrongly signed token gets 401 with a `WWW-Authenticate: Bearer` challenge
+(and `error="invalid_token"` when one was sent); a conversation belongs to the first caller who uses it, and anyone else gets 403 on
+it, on feedback for its answers, and when quoting its id after the session expired; the rate limit counts a signed-in caller by
+identity, not by address; the database stores a hash of issuer and subject, not the subject. `POST /v1/admin/owners/erase`
+removes everything stored for one caller. The page takes its token from an optional `window.RAG_CHAT_TOKEN_PROVIDER` (an async
+function that returns it); there is no sign-in screen.
+
+**What this is not.** It is a minimal verifier written for this project (JDK and Jackson only), checked against a list of known
+attacks (`eval/auth-2026-12-20/`, 198 unit tests and 43 live checks), not a vetted library. Before real customers rely on it,
+replace it with a maintained one such as Spring Security's resource server, which also reads an identity provider's key set.
+There is no key rotation, no revocation (a token is good until it expires), no real identity provider was involved, a bad-token
+flood is refused before the per-pod limiter counts it (the gateway limit still does), and the hash is guessable if `sub` is an
+email address. **The cluster runs with it off.**
+
+One defect found on the way: the per-pod limiter was a servlet filter comparing the raw URI, so `/v1/%63hat/sync` and
+`/v1/chat;x=1/sync` reached the chat endpoint without being counted (shown live on the old build: 20 of 20 got through on those
+spellings, against 10 of 20 on the plain path). Both checks are now interceptors, which Spring matches exactly as it matches
+controllers, and everything under `/v1` is covered by default. The gateway limit was never affected.
+
 ### Limits and error responses
 
 Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_*`).
@@ -183,7 +218,7 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | Situation | Response | Setting (default) |
 |---|---|---|
 | A client is over its rate at the gateway (all pods together) | 429 + `Retry-After` (plain text; the page shows a friendly message) | Middleware `gateway-ratelimit` in `k8s/ingress.yaml`: 30 a minute, burst 10 |
-| A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` at one pod | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt |
+| A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` at one pod | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt unless signed in (a signed-in caller is counted by identity) |
 | `conversationId` is not a UUID the server issued | 400 | |
 | The service already holds too many live conversations (new ones only) | 503 + `Retry-After: 30` | `max-sessions` (10,000) |
 | Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s) |
@@ -204,7 +239,8 @@ a **placeholder**: the real period is a decision for the insurer's legal and com
 numbers, emails, phone numbers and policy/claim numbers by pattern. It does **not** catch names, street addresses or dates of birth.
 
 A deletion request is handled by `DELETE /v1/admin/conversations/{id}` (operator, behind the admin token). It needs the
-conversation id, and the app has no customer identity, so it cannot find "all conversations of this person".
+conversation id. A person who was not signed in has no identity in the data, so "all conversations of this person" cannot be found;
+for callers who were signed in (`app.auth.mode=jwt`), `POST /v1/admin/owners/erase` finds and erases all of them.
 
 ## What happens to one question (`ChatService`)
 
@@ -315,9 +351,9 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (132 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+Run the unit tests with `./mvnw test` (198 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
 fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
-rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention).
+rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification and conversation ownership).
 
 ## Where each design-doc section lives
 
@@ -343,7 +379,7 @@ The launch-blocking items here are put in order, with "done when" checks, in [Pa
 | LLM query rewriting for follow-ups | **Next.** The rule-based follow-up handling (`FollowUpQuery` + second look) fixed the failures found live, but it is a heuristic over 26 test cases. An LLM rewrite into a standalone question, with the rule as fallback, is the planned upgrade |
 | Redis session store | **Not needed for now.** Sessions can live in Postgres (`app.session-store=postgres`), which removes the single-instance limit with no new infrastructure. Redis would only matter for lower latency at high volume |
 | Blue/green index with an eval gate before promotion | v2. Today re-indexing replaces a document atomically, but there is no staged index |
-| Real authN/Z on admin endpoints, caller authentication, bot protection | Admin has only a shared-secret token and customers are not authenticated. A per-pod rate limit exists (see Limits); a gateway-level limit is still needed |
+| Real authN/Z on admin endpoints, a vetted JWT library with key rotation, bot protection | Admin has only a shared-secret token. Customer authentication exists but is optional (off in the cluster) and hand-written (see Caller authentication). Rate limits exist per pod and at the gateway |
 | Semantic/response caching, cost budgets, tracing dashboards | v2 |
 | Real groundedness check | Today: "answer cites at least one valid source, or explicitly abstains". Not a claim-by-claim verification |
 | Filtered ANN caveat | At this size Postgres scans exactly. At scale, pgvector's HNSW + filters can return fewer than K rows (see pgvector iterative scans) |
@@ -367,7 +403,7 @@ with no status line is still open.
    per-conversation limits at the gateway), add a daily token budget that switches the app to search mode once spent (that
    fallback already exists), and set a spending limit on the Console organization. *Done when:* a scripted burst of 1,000
    requests gets HTTP 429s and the day's spend stops at the budget.
-   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. The token budget is per pod. A gateway-level limit is now in place (see Operating notes): over one minute a client sending 4 requests a second got 39 to 42 through, which is one shared bucket (two per-pod buckets would allow about 80), and no pod's own limiter had to refuse anything. Short bursts are not exact: 11 to 36 of 30 to 40 simultaneous requests got through, most likely because Traefik starts fresh buckets whenever it reloads its configuration, which is frequent on this unstable cluster; I did not prove that. Traefik keeps the counters in memory, so with several Traefik replicas the limit is per replica. Not done: caller authentication, bot protection, and the spending limit in the Console (yours to set).
+   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. The token budget is per pod. A gateway-level limit is now in place (see Operating notes): over one minute a client sending 4 requests a second got 39 to 42 through, which is one shared bucket (two per-pod buckets would allow about 80), and no pod's own limiter had to refuse anything. Short bursts are not exact: 11 to 36 of 30 to 40 simultaneous requests got through, most likely because Traefik starts fresh buckets whenever it reloads its configuration, which is frequent on this unstable cluster; I did not prove that. Traefik keeps the counters in memory, so with several Traefik replicas the limit is per replica. Caller authentication now exists (`app.auth.mode=jwt`: signed bearer tokens, each conversation bound to its caller, the rate limit counted per caller; 43 live checks against a real database with independently minted tokens, including unsigned tokens, algorithm confusion and a caller using another's conversation). Not done: it is hand-written and should be replaced by a vetted library, there is no real identity provider, key rotation or revocation, the cluster still runs with it off, bot protection for anonymous use, and the spending limit in the Console (yours to set).
 3. **Limit what one client can do to the service.** The app used to accept any `conversationId`, keep every session it was
    given until the 30-minute TTL, and let every request call Claude at once. Now only ids the server issued (UUIDs) are accepted
    (anything else is a 400), live sessions are capped (new ones get a 503), and a concurrency limit sits in front of the Claude
@@ -437,7 +473,7 @@ with no status line is still open.
    the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
    job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
    the real retention period (legal's decision); who may read the log (today: anyone with database access; there is no
-   read endpoint); finding all of one person's conversations (no customer identity); names, addresses and dates of birth are
+   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names, addresses and dates of birth are
    not redacted; backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
    real data.
 

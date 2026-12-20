@@ -15,10 +15,28 @@ public class ConversationRepository {
         this.jdbc = jdbc;
     }
 
-    public void ensureConversation(String convId, String state, String product) {
+    /** @param owner the signed-in caller's opaque id, or null when authentication is off */
+    public void ensureConversation(String convId, String state, String product, String owner) {
         jdbc.update(
-                "INSERT INTO conversations (conv_id, state, product) VALUES (?, ?, ?) ON CONFLICT (conv_id) DO NOTHING",
-                convId, state, product);
+                "INSERT INTO conversations (conv_id, state, product, owner) VALUES (?, ?, ?, ?) ON CONFLICT (conv_id) DO NOTHING",
+                convId, state, product, owner);
+    }
+
+    /** A stored conversation's owner; {@code owner} is null for one opened while authentication was off. */
+    public record OwnerRef(String owner) {}
+
+    /** Empty when there is no such conversation. */
+    public java.util.Optional<OwnerRef> findOwner(String convId) {
+        return jdbc.query("SELECT owner FROM conversations WHERE conv_id = ?", (rs, n) -> new OwnerRef(rs.getString(1)), convId)
+                .stream().findFirst();
+    }
+
+    /** The owner of the conversation a message belongs to. Empty when there is no such message. */
+    public java.util.Optional<OwnerRef> findOwnerOfMessage(String msgId) {
+        return jdbc.query(
+                        "SELECT c.owner FROM messages m JOIN conversations c ON c.conv_id = m.conv_id WHERE m.msg_id = ?",
+                        (rs, n) -> new OwnerRef(rs.getString(1)), msgId)
+                .stream().findFirst();
     }
 
     public void saveMessage(

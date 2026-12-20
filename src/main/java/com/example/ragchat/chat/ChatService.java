@@ -236,6 +236,15 @@ public class ChatService {
     // ------------------------------------------------------------------ run
 
     public ChatResult chat(ChatRequest req, Consumer<String> onToken) {
+        return chat(req, null, onToken);
+    }
+
+    /**
+     * @param owner the signed-in caller's opaque id (see JwtVerifier#ownerOf), or null when authentication is off. When
+     *              set, a new conversation is bound to it and an existing one may only be continued by the same caller.
+     * @throws ConversationAccessException when the conversation belongs to someone else (or to nobody)
+     */
+    public ChatResult chat(ChatRequest req, String owner, Consumer<String> onToken) {
         long started = System.nanoTime();
         if (req == null || req.message() == null || req.message().isBlank()) {
             throw new IllegalArgumentException("message is required");
@@ -247,6 +256,9 @@ public class ChatService {
 
         String convId = resolveConversationId(req.conversationId());
         Session session = sessions.getOrCreate(convId);
+        if (owner != null) {
+            bindOwner(session, convId, owner, req.conversationId() != null && !req.conversationId().isBlank(), conversations::findOwner);
+        }
         if (req.context() != null) {
             session.setContext(req.context().state(), req.context().product());
         }
@@ -279,11 +291,42 @@ public class ChatService {
             session.pinSubject(plan.safeQuestion());
         }
         saveSession(convId, session);
-        persist(result, plan, state, product);
+        persist(result, plan, state, product, owner);
         log.info("chat decision={} model={} confidence={} latencyMs={} degraded={}",
                 result.decision(), result.model(), String.format("%.2f", result.confidence()),
                 result.latencyMs(), result.degraded());
         return result;
+    }
+
+    /**
+     * Binds a new conversation to its caller, or checks that the caller owns the existing one. The rules, fail closed:
+     * <ul>
+     *   <li>the session already has an owner: it must be this caller;
+     *   <li>no owner but it already has turns: opened while authentication was off, so nobody can claim it now;
+     *   <li>new, and the client supplied the id: the id may still be in the conversation log from an expired session, so the log's
+     *       owner must match too (otherwise a caller could append to someone else's log by quoting an old id);
+     *   <li>otherwise (new, id issued by us just now): claim it.
+     * </ul>
+     */
+    static void bindOwner(Session session, String convId, String owner, boolean clientSuppliedId,
+            java.util.function.Function<String, Optional<ConversationRepository.OwnerRef>> logLookup) {
+        String existing = session.owner();
+        if (existing != null) {
+            if (!existing.equals(owner)) {
+                throw new ConversationAccessException();
+            }
+            return;
+        }
+        if (session.hasTurns()) {
+            throw new ConversationAccessException();
+        }
+        if (clientSuppliedId) {
+            Optional<ConversationRepository.OwnerRef> row = logLookup.apply(convId);
+            if (row.isPresent() && !owner.equals(row.get().owner())) {
+                throw new ConversationAccessException();
+            }
+        }
+        session.claim(owner);
     }
 
     /**
@@ -377,9 +420,9 @@ public class ChatService {
         };
     }
 
-    private void persist(ChatResult r, Plan plan, String state, String product) {
+    private void persist(ChatResult r, Plan plan, String state, String product, String owner) {
         try {
-            conversations.ensureConversation(r.conversationId(), state, product);
+            conversations.ensureConversation(r.conversationId(), state, product, owner);
             conversations.saveMessage(
                     r.messageId() + "-q", r.conversationId(), "user", plan.safeQuestion(),
                     null, plan.decision().name(), null, 0, 0, 0);

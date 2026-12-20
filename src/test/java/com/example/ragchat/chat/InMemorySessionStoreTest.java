@@ -53,4 +53,17 @@ class InMemorySessionStoreTest {
         assertThat(s.size()).isZero();
         assertThat(s.getOrCreate("a")).isNotSameAs(first);
     }
+
+    @Test
+    void erasingACallerRemovesOnlyTheirLiveSessions() {
+        InMemorySessionStore s = store(30, 10);
+        s.getOrCreate("a").claim("alice");
+        s.getOrCreate("b").claim("alice");
+        s.getOrCreate("c").claim("bob");
+        s.getOrCreate("d");                              // anonymous
+
+        assertThat(s.removeByOwner("alice")).isEqualTo(2);
+        assertThat(s.size()).isEqualTo(2);
+        assertThat(s.removeByOwner("alice")).isZero();
+    }
 }

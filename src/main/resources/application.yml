@@ -36,6 +36,17 @@ app:
     llm-queue-wait-millis: 1500
     daily-token-budget: 2000000   # input + output tokens per UTC day per instance; spent = search mode. 0 = off
 
+  auth:                     # who may call /v1/chat* and /v1/feedback (see AuthProperties). The admin endpoints have their own token
+    mode: "off"             # QUOTED: an unquoted off is the boolean false in YAML. off = open (local demo, the k3d cluster) | jwt = bearer token required. Anything else fails the start
+    jwt:                    # used only when mode=jwt; secrets come from the environment / a Secret, never from this file
+      algorithm: HS256      # HS256 (shared secret) | RS256 (the identity provider's RSA public key). The token cannot choose
+      hmac-secret: ""       # HS256: at least 32 bytes.            env: APP_AUTH_JWT_HMACSECRET
+      public-key: ""        # RS256: PEM, BEGIN PUBLIC KEY.        env: APP_AUTH_JWT_PUBLICKEY
+      issuer: ""            # required value of the iss claim (empty = not checked; set it)
+      audience: ""          # required member of the aud claim (empty = not checked; set it)
+      clock-skew-seconds: 30
+      max-token-chars: 4096
+
   retention:                # how long the stored (redacted) conversation log is kept; see RetentionProperties
     message-days: 90        # PLACEHOLDER: the real period is a legal/compliance decision. 0 = keep for ever
     batch-size: 5000

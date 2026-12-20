@@ -1,11 +1,13 @@
 package com.example.ragchat.web;
 
+import com.example.ragchat.auth.AuthInterceptor;
 import com.example.ragchat.guard.PiiRedactor;
 import com.example.ragchat.store.ConversationRepository;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,9 +30,19 @@ public class FeedbackController {
 
     /** rating: 1 = thumbs up, -1 = thumbs down. Thumbs-down answers become candidates for the golden set. */
     @PostMapping("/feedback")
-    public ResponseEntity<Map<String, String>> feedback(@RequestBody FeedbackRequest req) {
+    public ResponseEntity<Map<String, String>> feedback(@RequestBody FeedbackRequest req,
+            @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner) {
         if (req.messageId() == null || (req.rating() != 1 && req.rating() != -1)) {
             return ResponseEntity.badRequest().body(Map.of("error", "messageId and rating (1 or -1) are required"));
+        }
+        if (owner != null) {   // signed-in callers may only rate answers from their own conversations
+            var ref = conversations.findOwnerOfMessage(req.messageId());
+            if (ref.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "unknown messageId"));
+            }
+            if (!owner.equals(ref.get().owner())) {
+                return ResponseEntity.status(403).body(Map.of("error", "This message belongs to another user."));
+            }
         }
         try {
             conversations.saveFeedback(req.messageId(), req.rating(), storableComment(req.comment()));

@@ -14,6 +14,7 @@ class FeedbackControllerTest {
     /** Records what would have been written to the database. */
     private static final class RecordingRepository extends ConversationRepository {
         final List<String> comments = new ArrayList<>();
+        java.util.Optional<OwnerRef> ownerOfMessage = java.util.Optional.empty();
 
         RecordingRepository() {
             super(null);
@@ -23,13 +24,18 @@ class FeedbackControllerTest {
         public void saveFeedback(String msgId, int rating, String comment) {
             comments.add(comment);
         }
+
+        @Override
+        public java.util.Optional<OwnerRef> findOwnerOfMessage(String msgId) {
+            return ownerOfMessage;
+        }
     }
 
     private final RecordingRepository repository = new RecordingRepository();
     private final FeedbackController controller = new FeedbackController(repository, new PiiRedactor());
 
     private String stored(String comment) {
-        var response = controller.feedback(new FeedbackController.FeedbackRequest("m1", -1, comment));
+        var response = controller.feedback(new FeedbackController.FeedbackRequest("m1", -1, comment), null);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         return repository.comments.get(repository.comments.size() - 1);
     }
@@ -62,9 +68,38 @@ class FeedbackControllerTest {
 
     @Test
     void aBadRatingIsRefusedAndNothingIsStored() {
-        var response = controller.feedback(new FeedbackController.FeedbackRequest("m1", 5, "hi"));
+        var response = controller.feedback(new FeedbackController.FeedbackRequest("m1", 5, "hi"), null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(repository.comments).isEmpty();
+    }
+
+    // ---------------------------------------------------------------- signed-in callers rate only their own answers
+
+    @Test
+    void aSignedInCallerCanRateAnAnswerFromTheirOwnConversation() {
+        repository.ownerOfMessage = java.util.Optional.of(new ConversationRepository.OwnerRef("alice"));
+        var response = controller.feedback(new FeedbackController.FeedbackRequest("m1", 1, "good"), "alice");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(repository.comments).containsExactly("good");
+    }
+
+    @Test
+    void aSignedInCallerCannotRateSomeoneElsesAnswerOrOneWithNoOwner() {
+        repository.ownerOfMessage = java.util.Optional.of(new ConversationRepository.OwnerRef("alice"));
+        assertThat(controller.feedback(new FeedbackController.FeedbackRequest("m1", 1, "x"), "mallory").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        repository.ownerOfMessage = java.util.Optional.of(new ConversationRepository.OwnerRef(null));
+        assertThat(controller.feedback(new FeedbackController.FeedbackRequest("m1", 1, "x"), "mallory").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(repository.comments).isEmpty();
+    }
+
+    @Test
+    void anUnknownMessageIsABadRequestNotAForbiddenOne() {
+        repository.ownerOfMessage = java.util.Optional.empty();
+        assertThat(controller.feedback(new FeedbackController.FeedbackRequest("nope", 1, "x"), "alice").getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(repository.comments).isEmpty();
     }
 }
