@@ -1,10 +1,19 @@
 package com.example.ragchat.chat;
 
 /**
- * Where conversation state lives. The design puts this in Redis so the chat service stays stateless
- * (any instance can serve any request). The MVP uses an in-memory implementation behind this interface;
- * swapping to Redis later does not touch the rest of the code.
+ * Where conversation state lives. {@code InMemorySessionStore} is for one instance; {@code JdbcSessionStore}
+ * keeps it in Postgres so any replica can serve any request and a restart does not forget a conversation.
+ * Choose with {@code app.session-store} ({@code memory} or {@code postgres}).
  */
 public interface SessionStore {
+
+    /**
+     * Returns the live session for this id, or a new empty one.
+     *
+     * @throws SessionLimitException when a new session is needed but the service is full
+     */
     Session getOrCreate(String conversationId);
+
+    /** Called after each exchange. In-memory stores hold the object already; shared stores write it out here. */
+    default void save(String conversationId, Session session) {}
 }

@@ -1,3 +1,9 @@
+-- Serialise schema creation across app instances. CREATE TABLE IF NOT EXISTS is NOT safe when two instances run it at
+-- the same moment on an empty database (one fails with "duplicate key ... pg_type_typname_nsp_index", seen when two
+-- pods started together). This session-level advisory lock sits on the connection that runs the script; it is
+-- released by the last line, or by Postgres if the connection dies, so a crashed starter cannot block the others.
+SELECT pg_advisory_lock(7301002);
+
 -- Idempotent: safe to run on every startup.
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -61,3 +67,16 @@ CREATE TABLE IF NOT EXISTS feedback (
     comment    TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Conversation state for app.session-store=postgres (redacted text only). Rows expire after the session TTL.
+CREATE TABLE IF NOT EXISTS sessions (
+    conv_id    TEXT PRIMARY KEY,
+    state      TEXT,
+    product    TEXT,
+    turn_roles TEXT[]      NOT NULL DEFAULT '{}',
+    turn_texts TEXT[]      NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sessions_updated_idx ON sessions (updated_at);
+
+SELECT pg_advisory_unlock(7301002);

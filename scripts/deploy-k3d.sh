@@ -47,7 +47,7 @@ if ! $K -n "$NS" get secret rag-chatbot-secrets >/dev/null 2>&1; then
     --from-literal=admin-token="$(openssl rand -hex 24)" >/dev/null
 fi
 EXISTED=0; $K -n "$NS" get deploy rag-chatbot >/dev/null 2>&1 && EXISTED=1
-$K apply -f k8s/postgres.yaml -f k8s/app.yaml -f k8s/networkpolicy.yaml -f k8s/ingress.yaml
+$K apply -f k8s/postgres.yaml -f k8s/app.yaml -f k8s/pdb.yaml -f k8s/networkpolicy.yaml -f k8s/ingress.yaml
 # Same image tag, new content: restart so the pod picks up the freshly loaded image.
 [ "$EXISTED" = "1" ] && $K -n "$NS" rollout restart deploy/rag-chatbot
 
@@ -66,9 +66,11 @@ Deployed through the cluster's existing Traefik ingress (host rag.demo.localhost
   $URL
 (*.localhost resolves to 127.0.0.1 by itself; no /etc/hosts edit and no port-forward needed.)
 
-Admin calls need the token:
+Admin calls are NOT routed through the ingress (only the chat UI, /v1/chat* and /v1/feedback are). Reach them
+through a port-forward, with the token:
+  kubectl --context $CTX -n $NS port-forward deploy/rag-chatbot 18765:8765 &
   TOKEN=\$(kubectl --context $CTX -n $NS get secret rag-chatbot-secrets -o jsonpath='{.data.admin-token}' | base64 -d)
-  curl -H "X-Admin-Token: \$TOKEN" $URL/v1/admin/eval.txt
+  curl -H "X-Admin-Token: \$TOKEN" http://127.0.0.1:18765/v1/admin/eval.txt
 
 Remove everything:  kubectl --context $CTX delete namespace $NS
 MSG

@@ -1,0 +1,7 @@
+attempt 1: both instances started
+attempt 2: both instances started
+attempt 3: both instances started
+attempt 4: both instances started
+attempt 5: both instances started
+attempt 6: both instances started
+SUMMARY: 6/6 attempts started cleanly

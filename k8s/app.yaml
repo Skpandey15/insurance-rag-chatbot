@@ -14,9 +14,10 @@ metadata:
   name: rag-chatbot
   namespace: rag-chatbot
 spec:
-  replicas: 1            # conversation memory is in-process (SessionStore); >1 replica needs the Redis store first
-  strategy:
-    type: Recreate       # one pod at a time, so two copies never ingest into the same database concurrently
+  replicas: 2            # sessions live in Postgres (APP_SESSION_STORE below), so any pod can serve any request
+  strategy:              # rolling update: a new pod must be ready before an old one stops. Indexing at startup is
+    type: RollingUpdate  # guarded by a Postgres advisory lock (IngestLock), so pods starting together are safe
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
   selector:
     matchLabels: { app: rag-chatbot }
   template:
@@ -38,6 +39,10 @@ spec:
             - { name: SPRING_DATASOURCE_USERNAME, value: rag }
             - name: SPRING_DATASOURCE_PASSWORD
               valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-password } }
+            - { name: APP_SESSION_STORE, value: postgres }
+            # Behind our own Traefik ingress the pod only ever sees the proxy's address; read the client from the
+            # last X-Forwarded-For value (the one Traefik appended) so the rate limit counts real clients.
+            - { name: APP_LIMITS_TRUSTFORWARDEDFOR, value: "true" }
             - name: APP_ADMIN_TOKEN
               valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: admin-token } }
             # Optional: create this secret yourself to turn on Claude answers (otherwise the app runs in search mode).

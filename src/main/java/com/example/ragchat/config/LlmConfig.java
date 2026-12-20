@@ -2,6 +2,7 @@ package com.example.ragchat.config;
 
 import com.example.ragchat.llm.CircuitBreaker;
 import com.example.ragchat.llm.ClaudeLlmClient;
+import com.example.ragchat.llm.DailyTokenBudget;
 import com.example.ragchat.llm.ExtractiveLlmClient;
 import com.example.ragchat.llm.LlmClient;
 import com.example.ragchat.llm.ResilientLlmClient;
@@ -23,7 +24,7 @@ public class LlmConfig {
      * provider=extractive-> always search mode
      */
     @Bean
-    public LlmClient llmClient(AppProperties props) {
+    public LlmClient llmClient(AppProperties props, LimitsProperties limits) {
         AppProperties.Llm cfg = props.llm();
         LlmClient searchMode = new ExtractiveLlmClient();
 
@@ -39,7 +40,12 @@ public class LlmConfig {
         log.info("LLM: Claude model={} effort={} (with circuit breaker + search-mode fallback)", cfg.model(), cfg.effort());
         CircuitBreaker breaker = new CircuitBreaker(
                 cfg.breakerFailureThreshold(), Duration.ofSeconds(cfg.breakerOpenSeconds()), Clock.systemUTC());
-        return new ResilientLlmClient(new ClaudeLlmClient(cfg), searchMode, breaker);
+        DailyTokenBudget budget = new DailyTokenBudget(limits.dailyTokenBudget(), Clock.systemUTC());
+        log.info("LLM limits: {} concurrent calls (wait {} ms), {} tokens per UTC day (0 = unlimited)",
+                limits.maxConcurrentLlmCalls(), limits.llmQueueWaitMillis(), limits.dailyTokenBudget());
+        return new ResilientLlmClient(
+                new ClaudeLlmClient(cfg), searchMode, breaker,
+                limits.maxConcurrentLlmCalls(), limits.llmQueueWaitMillis(), budget);
     }
 
     private static boolean isSet(String env) {

@@ -1,0 +1,14 @@
+F16 switch    ok   rank=1 decision=ANSWER    "Do I get personal injury protection?"
+F17 switch    ok   rank=1 decision=ANSWER    "What if I disagree with the decision?"
+F18 dependent ok   rank=1 decision=ANSWER    "How long does that take?"
+F19 dependent ok   rank=1 decision=ANSWER    "What about the limit?"
+F20 scope     ok   rank=1 decision=ANSWER    "How about Texas?"
+F21 scope     ok   rank=1 decision=ANSWER    "And for renters?"
+F22 switch    FAIL rank=None decision=ANSWER    "What about my belongings?"
+      wanted home-ca#What is covered; cited: claims-process-all#Protecting your property, home-ca#Overview, home-ca#Exclusions
+F23 switch    ok   rank=1 decision=ANSWER    "What about the deductible for comprehensive?"
+F24 switch    ok   rank=1 decision=ANSWER    "What about delivery?"
+F25 probe     ok   rank=3 decision=ANSWER    "What about when someone else is at fault?"
+F26 probe     ok   rank=1 decision=ANSWER    "Is there one for glass?"
+
+PASS 25/26   switch: 13/14  dependent: 6/6  scope: 4/4  probe: 2/2

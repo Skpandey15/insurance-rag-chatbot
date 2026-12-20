@@ -1,0 +1,30 @@
+package com.example.ragchat.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * How much one client, and the service as a whole, may use. Everything here protects memory, the Claude bill and
+ * the other customers; none of it changes what an answer says.
+ *
+ * @param requestsPerMinute      sustained requests per client address on /v1/chat* and /v1/feedback; 0 turns it off
+ * @param burst                  requests a client may send at once before the sustained rate applies
+ * @param trustForwardedFor      read the client address from the LAST X-Forwarded-For value (the one our own proxy
+ *                               appended). Turn on only behind a proxy you control; otherwise the header is spoofable
+ * @param exemptLoopback         callers on the same machine (port-forward, scripts, tests) are not limited
+ * @param maxSessions            new conversations are refused (HTTP 503) above this many live ones
+ * @param maxConcurrentLlmCalls  Claude calls in flight at once, per instance; 0 = no limit
+ * @param llmQueueWaitMillis     how long an extra request waits for a free slot before it gets search mode instead
+ * @param dailyTokenBudget       input + output tokens per UTC day, per instance; once spent every answer is search
+ *                               mode until the next day; 0 = no limit
+ */
+@ConfigurationProperties(prefix = "app.limits")
+public record LimitsProperties(
+        @DefaultValue("30") int requestsPerMinute,
+        @DefaultValue("10") int burst,
+        @DefaultValue("false") boolean trustForwardedFor,
+        @DefaultValue("true") boolean exemptLoopback,
+        @DefaultValue("10000") int maxSessions,
+        @DefaultValue("8") int maxConcurrentLlmCalls,
+        @DefaultValue("1500") int llmQueueWaitMillis,
+        @DefaultValue("2000000") long dailyTokenBudget) {}

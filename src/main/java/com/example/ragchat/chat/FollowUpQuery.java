@@ -62,13 +62,35 @@ final class FollowUpQuery {
             return question;
         }
         if (!bringsOwnTopic(question)) {
-            for (int i = history.size() - 1; i >= 0; i--) {
-                if ("user".equals(history.get(i).role())) {
-                    return history.get(i).content() + " " + question;
-                }
-            }
+            return subject(history).map(earlier -> earlier + " " + question).orElse(question);
         }
         return question;
+    }
+
+    /**
+     * The earlier user message a follow-up should borrow: the latest one that can stand on its own. A chain such as
+     * "collision deductibles?" -> "what is its range?" -> "how long does it take?" must borrow the first question, not
+     * the second (which is only a pointer). If nothing earlier stands alone, the latest user message is used, as before.
+     */
+    private static Optional<String> subject(List<Turn> history) {
+        String latest = null;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            Turn t = history.get(i);
+            if (!"user".equals(t.role())) {
+                continue;
+            }
+            if (latest == null) {
+                latest = t.content();
+            }
+            if (standsAlone(t.content())) {
+                return Optional.of(t.content());
+            }
+        }
+        return Optional.ofNullable(latest);
+    }
+
+    private static boolean standsAlone(String question) {
+        return question.split("\\s+").length > MAX_FOLLOW_UP_WORDS || bringsOwnTopic(question);
     }
 
     /**
@@ -81,12 +103,7 @@ final class FollowUpQuery {
         if (history == null || history.isEmpty() || question.split("\\s+").length > MAX_FOLLOW_UP_WORDS || !bringsOwnTopic(question)) {
             return Optional.empty();
         }
-        for (int i = history.size() - 1; i >= 0; i--) {
-            if ("user".equals(history.get(i).role())) {
-                return Optional.of(history.get(i).content() + " " + question);
-            }
-        }
-        return Optional.empty();
+        return subject(history).map(earlier -> earlier + " " + question);
     }
 
     /** True when the question names a topic of its own and does not point back at an earlier answer. */

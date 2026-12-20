@@ -81,4 +81,36 @@ class FollowUpQueryTest {
         assertThat(FollowUpQuery.borrowedAlternative("What about delivery?", List.of())).isEmpty();
         assertThat(FollowUpQuery.borrowedAlternative("Does my homeowners policy cover damage caused by a burst pipe in the upstairs bathroom?", HISTORY)).isEmpty();
     }
+
+    @org.junit.jupiter.api.Test
+    void aChainOfPointersBorrowsTheOriginalQuestionNotThePreviousPointer() {
+        // Found on the cluster 2026-12-20: asking "What is its deductible range?" twice made the second one borrow the first.
+        List<Turn> chain = List.of(
+                new Turn("user", "What deductible options do I have for collision coverage?"),
+                new Turn("assistant", "You can choose $250, $500 or $1,000."),
+                new Turn("user", "What is its deductible range?"),
+                new Turn("assistant", "The same options apply."));
+        assertThat(FollowUpQuery.build("How long does it take?", chain))
+                .isEqualTo("What deductible options do I have for collision coverage? How long does it take?");
+        assertThat(FollowUpQuery.borrowedAlternative("What about rental cars?", chain))
+                .contains("What deductible options do I have for collision coverage? What about rental cars?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aNewTopicInTheMiddleBecomesTheSubjectForLaterPointers() {
+        List<Turn> switched = List.of(
+                new Turn("user", "What deductible options do I have for collision coverage?"),
+                new Turn("assistant", "You can choose $250, $500 or $1,000."),
+                new Turn("user", "What about rental cars?"),
+                new Turn("assistant", "It pays up to $40 a day."));
+        assertThat(FollowUpQuery.build("How long does it last?", switched)).isEqualTo("What about rental cars? How long does it last?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void whenNothingEarlierStandsAloneTheLatestUserMessageIsStillBorrowed() {
+        List<Turn> onlyPointers = List.of(
+                new Turn("user", "What about it?"),
+                new Turn("assistant", "Which one do you mean?"));
+        assertThat(FollowUpQuery.build("How much?", onlyPointers)).isEqualTo("What about it? How much?");
+    }
 }

@@ -18,11 +18,11 @@ spec:
   rules:
     - host: rag.demo.localhost
       http:
+        # Only what a customer needs is exposed. /v1/admin/**, /healthz and /readyz are NOT routed here, so they
+        # cannot be reached from outside the cluster at all (operators use `kubectl port-forward`). A path that is
+        # not listed gets the ingress controller's own 404, and never reaches the app.
         paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: rag-chatbot
-                port:
-                  name: http
+          - { path: /,             pathType: Exact,  backend: { service: { name: rag-chatbot, port: { name: http } } } }
+          - { path: /index.html,   pathType: Exact,  backend: { service: { name: rag-chatbot, port: { name: http } } } }
+          - { path: /v1/chat,      pathType: Prefix, backend: { service: { name: rag-chatbot, port: { name: http } } } }
+          - { path: /v1/feedback,  pathType: Exact,  backend: { service: { name: rag-chatbot, port: { name: http } } } }

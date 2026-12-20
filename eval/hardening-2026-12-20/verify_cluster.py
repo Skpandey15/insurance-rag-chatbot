@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Checks the local k3d deployment (context k3d-platform, namespace rag-chatbot) after the hardening changes.
+
+Run:  python3 -I verify_cluster.py
+It talks to the cluster ONLY through the explicit context below, deletes exactly one rag-chatbot pod (the deployment
+replaces it), and starts and stops only the port-forward and psql processes it launches itself. The admin token is read
+from the cluster Secret into memory and is never printed.
+"""
+import base64, json, subprocess, sys, time, urllib.request, urllib.error
+
+CTX, NS = "k3d-platform", "rag-chatbot"
+INGRESS = "http://127.0.0.1:18081"   # k3d maps this host port to the cluster's Traefik; Host header selects the app
+HOST = "rag.demo.localhost"
+PF_PORT = 18765
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail else ""), flush=True)
+
+
+def kc(*args, timeout=90):
+    r = subprocess.run(["kubectl", "--context", CTX, "-n", NS, *args], capture_output=True, text=True, timeout=timeout)
+    return r.stdout.strip()
+
+
+def http(method, url, body=None, headers=None, timeout=60):
+    h = {"Content-Type": "application/json"}
+    h.update(headers or {})
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            txt = r.read().decode()
+            try:
+                return r.status, dict(r.headers), json.loads(txt)
+            except Exception:
+                return r.status, dict(r.headers), txt
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, dict(e.headers), json.loads(txt)
+        except Exception:
+            return e.code, dict(e.headers), txt
+    except Exception as e:  # connection reset, timeout
+        return 0, {}, str(e)
+
+
+def ing(method, path, body=None, extra=None):
+    return http(method, INGRESS + path, body, {"Host": HOST, **(extra or {})})
+
+
+def pods():
+    out = kc("get", "pods", "-l", "app=rag-chatbot", "-o",
+             "jsonpath={range .items[*]}{.metadata.name}{' '}{.status.phase}{' '}{.status.containerStatuses[0].ready}{'\\n'}{end}")
+    return [l.split() for l in out.splitlines() if l.strip()]
+
+
+def cites(b):
+    return " ".join(c.get("section", "") for c in b.get("citations", [])).lower() if isinstance(b, dict) else ""
+
+
+Q1 = {"message": "What deductible options do I have for collision coverage?", "context": {"state": "CA", "product": "auto"}}
+FOLLOW = "What is its deductible range?"
+
+
+def main():
+    # ---- C1 pods and disruption budget
+    ps = pods()
+    check("C1 two pods Running and Ready", len(ps) == 2 and all(p[1] == "Running" and p[2] == "true" for p in ps), str(ps))
+    pdb = kc("get", "pdb", "rag-chatbot", "-o", "jsonpath={.spec.minAvailable} {.status.disruptionsAllowed}")
+    check("C2 PodDisruptionBudget present (minAvailable 1, one disruption allowed)", pdb.split() == ["1", "1"], pdb)
+
+    # ---- C3 what the ingress exposes
+    s, h, b = ing("GET", "/")
+    check("C3 the chat UI is served through the ingress", s == 200 and "<html" in str(b).lower(), f"status={s}")
+    for path in ["/v1/admin/stats", "/v1/admin/eval.txt", "/healthz", "/readyz"]:
+        s, h, b = ing("GET", path)
+        check(f"C4 {path} is NOT reachable through the ingress", s == 404, f"status={s}")
+    s, h, b = ing("POST", "/v1/admin/reindex")
+    check("C5 POST /v1/admin/reindex is NOT reachable through the ingress", s == 404, f"status={s}")
+
+    # ---- C6 admin still works for the operator, through a port-forward, with the token
+    token = base64.b64decode(kc("get", "secret", "rag-chatbot-secrets", "-o", "jsonpath={.data.admin-token}")).decode()
+    pf = subprocess.Popen(["kubectl", "--context", CTX, "-n", NS, "port-forward", "deploy/rag-chatbot", f"{PF_PORT}:8765"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(30):
+            if http("GET", f"http://127.0.0.1:{PF_PORT}/healthz")[0] == 200:
+                break
+            time.sleep(1)
+        adm = f"http://127.0.0.1:{PF_PORT}"
+        s, h, b = http("GET", adm + "/v1/admin/stats")
+        check("C6a admin without the token is refused (401)", s == 401, f"status={s}")
+        s, h, b = http("GET", adm + "/v1/admin/eval.txt", headers={"X-Admin-Token": token}, timeout=180)
+        txt = b if isinstance(b, str) else ""
+        line = next((l for l in txt.splitlines() if l.startswith("Unexpected failures")), "")
+        passed = next((l for l in txt.splitlines() if l.startswith("Passed")), "")
+        check("C6b golden eval run inside the cluster image: 0 unexpected failures", s == 200 and line.startswith("Unexpected failures: 0"),
+              f"{passed.strip()} | {line.strip()}")
+
+        # ---- C7 sessions are shared: a follow-up resolves from stored history on a DIFFERENT pod than the first question.
+        # Each trial uses its own conversation and talks to a chosen pod through its own port-forward (loopback callers are
+        # not rate limited), so the pod pairing is deterministic instead of depending on the load balancer.
+        names = [p[0] for p in pods()]
+        fwd = []
+        for i, name in enumerate(names):
+            fwd.append(subprocess.Popen(["kubectl", "--context", CTX, "-n", NS, "port-forward", name, f"{PF_PORT + 1 + i}:8765"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        try:
+            for _ in range(30):
+                if all(http("GET", f"http://127.0.0.1:{PF_PORT + 1 + i}/healthz")[0] == 200 for i in range(len(names))):
+                    break
+                time.sleep(1)
+            direct = [f"http://127.0.0.1:{PF_PORT + 1 + i}" for i in range(len(names))]
+            good = 0
+            for trial, (a, b2) in enumerate([(0, 1), (1, 0), (0, 1), (1, 0)]):
+                s1, h1, r1 = http("POST", direct[a] + "/v1/chat/sync", Q1)
+                cid = r1.get("conversationId") if isinstance(r1, dict) else None
+                s2, h2, r2 = http("POST", direct[b2] + "/v1/chat/sync", {"message": FOLLOW, "conversationId": cid})
+                if s1 == 200 and s2 == 200 and isinstance(r2, dict) and r2.get("decision") == "ANSWER" and "collision" in cites(r2):
+                    good += 1
+            check("C7a a follow-up on the OTHER pod resolves from stored history (4 trials, both directions)", good == 4, f"{good}/4")
+
+            # chained pointers: question -> pointer on pod B -> second pointer on pod A must still reach the ORIGINAL subject
+            s1, h1, r1 = http("POST", direct[0] + "/v1/chat/sync", Q1)
+            cid = r1.get("conversationId")
+            http("POST", direct[1] + "/v1/chat/sync", {"message": FOLLOW, "conversationId": cid})
+            s3, h3, r3 = http("POST", direct[0] + "/v1/chat/sync", {"message": "How long does it take?", "conversationId": cid})
+            check("C7b a second pointer in the same conversation still finds the original question (chained follow-up)",
+                  s3 == 200 and isinstance(r3, dict) and "collision" in cites(r3), f"status={s3} cites={cites(r3)[:80]!r}")
+            row = kc("exec", "postgres-0", "--", "psql", "-U", "rag", "-d", "ragchat", "-tAc",
+                     f"select state||'|'||product||'|'||array_length(turn_roles,1) from sessions where conv_id='{cid}'")
+            check("C7c the shared session row holds state, product and all turns", row == "CA|auto|6", row)
+        finally:
+            for f in fwd:
+                f.terminate()
+
+        # ---- C8 lose a pod in the middle of a conversation
+        names = [p[0] for p in pods()]
+        victim = names[0]
+        vport = PF_PORT + 5
+        vpf = subprocess.Popen(["kubectl", "--context", CTX, "-n", NS, "port-forward", victim, f"{vport}:8765"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(30):
+                if http("GET", f"http://127.0.0.1:{vport}/healthz")[0] == 200:
+                    break
+                time.sleep(1)
+            s1, h1, r1 = http("POST", f"http://127.0.0.1:{vport}/v1/chat/sync", Q1)   # first question lands on the victim
+            cid = r1.get("conversationId") if isinstance(r1, dict) else None
+        finally:
+            pass
+        kc("delete", "pod", victim, "--wait=false")
+        vpf.terminate()
+        t0 = time.time()
+        statuses, resolved = [], 0
+        while time.time() - t0 < 150:
+            s, h, b = ing("POST", "/v1/chat/sync", {"message": FOLLOW, "conversationId": cid})
+            statuses.append(s)
+            if s == 200 and isinstance(b, dict) and b.get("decision") == "ANSWER" and "collision" in cites(b):
+                resolved += 1
+            ready = [p for p in pods() if p[1] == "Running" and p[2] == "true"]
+            if len(ready) == 2 and victim not in [p[0] for p in ready] and time.time() - t0 > 12:
+                break
+            time.sleep(2.5)
+        # only the FIRST follow-up can borrow the original question; later ones borrow a pointer -> chained rule keeps them right
+        check("C8a the conversation survived losing the pod that held its first question", resolved == statuses.count(200) and resolved > 0,
+              f"{resolved} of {len(statuses)} follow-ups resolved from stored history")
+        bad = [x for x in statuses if x != 200]
+        check("C8b no request failed while one pod was gone (the other pod served)", not bad,
+              f"statuses other than 200: {bad}" if bad else f"{len(statuses)} requests, all 200; replacement ready after {time.time() - t0:.0f}s")
+        check("C8c the deployment replaced it (2 pods Ready)", len([p for p in pods() if p[1] == "Running" and p[2] == "true"]) == 2, str([p[0][-5:] for p in pods()]))
+
+        # ---- C9 two replicas must not index at the same time
+        lock = subprocess.Popen(["kubectl", "--context", CTX, "-n", NS, "exec", "postgres-0", "--", "psql", "-U", "rag", "-d", "ragchat",
+                                 "-c", "select pg_advisory_lock(7301001); select pg_sleep(40);"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(4)
+            for _ in range(30):
+                if http("GET", adm + "/healthz")[0] == 200:
+                    break
+                time.sleep(1)
+            s, h, b = http("POST", adm + "/v1/admin/reindex", headers={"X-Admin-Token": token}, timeout=120)
+            errs = b.get("errors", []) if isinstance(b, dict) else []
+            check("C9a while another session holds the indexing lock, reindex is skipped", s == 200 and any("another instance" in e for e in errs),
+                  f"status={s} errors={errs}")
+        finally:
+            lock.terminate()
+            try:
+                lock.wait(10)
+            except subprocess.TimeoutExpired:
+                lock.kill()
+        # killing the kubectl client does not stop the SQL it started inside the pod, so the lock is released when that
+        # statement ends (up to 40 s), or by Postgres when its connection closes. Poll until reindex runs again.
+        t0 = time.time()
+        b = {}
+        while time.time() - t0 < 90:
+            s, h, b = http("POST", adm + "/v1/admin/reindex", headers={"X-Admin-Token": token}, timeout=120)
+            if isinstance(b, dict) and not b.get("errors"):
+                break
+            time.sleep(5)
+        check("C9b once the lock holder is gone, reindex runs again (documents unchanged)",
+              isinstance(b, dict) and not b.get("errors") and b.get("unchanged", 0) > 0,
+              f"after {time.time() - t0:.0f}s report={ {k: b[k] for k in ('documentsSeen', 'ingested', 'unchanged', 'errors')} if isinstance(b, dict) else b}")
+    finally:
+        pf.terminate()
+        try:
+            pf.wait(10)
+        except subprocess.TimeoutExpired:
+            pf.kill()
+
+    # ---- C10 rate limit behind Traefik (do this last: it uses up the client's allowance)
+    print("(waiting 70 s so the earlier requests are forgiven before the rate-limit test)", flush=True)
+    time.sleep(70)
+    codes, retry = [], None
+    for i in range(80):
+        s, h, b = ing("POST", "/v1/chat/sync", {"message": "Is earthquake damage covered?"})
+        codes.append(s)
+        if s == 429 and retry is None:
+            retry = h.get("Retry-After")
+    check("C10a burst through the ingress: some answered, then 429 with Retry-After", 429 in codes and codes.count(200) >= 10 and retry is not None,
+          f"200s={codes.count(200)} 429s={codes.count(429)} retry-after={retry}")
+    s, h, b = ing("POST", "/v1/chat/sync", {"message": "Is earthquake damage covered?"}, extra={"X-Forwarded-For": "9.9.9.9"})
+    check("C10b forging X-Forwarded-For does not buy a fresh allowance", s == 429, f"status={s}")
+    s, h, b = ing("GET", "/")
+    check("C10c the UI page itself is never rate limited", s == 200, f"status={s}")
+
+    bad = [r for r in results if not r[1]]
+    print(f"\nSUMMARY: {len(results) - len(bad)}/{len(results)} passed", flush=True)
+    for n, _, d in bad:
+        print("  FAILED:", n, d)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,5 @@
+attempt 1: CRASH ['duplicate key']
+attempt 2: CRASH ['duplicate key']
+attempt 3: CRASH ['duplicate key']
+attempt 4: CRASH ['duplicate key']
+SUMMARY: 0/4 attempts started cleanly

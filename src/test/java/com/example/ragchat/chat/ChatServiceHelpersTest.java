@@ -71,4 +71,19 @@ class ChatServiceHelpersTest {
         assertThat(ChatService.mergeSources(main, result(0.2)).chunks()).extracting(c -> c.chunkId()).containsExactly(1L, 2L, 3L, 4L, 5L);
         assertThat(ChatService.mergeSources(result(0.7, 1, 2), result(0.2, 7, 8)).chunks()).hasSize(2);
     }
+
+    @Test
+    void onlyAServerIssuedConversationIdIsAccepted() {
+        String fresh = ChatService.resolveConversationId(null);
+        assertThat(fresh).matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+        assertThat(ChatService.resolveConversationId("  ")).isNotEqualTo(fresh);
+
+        assertThat(ChatService.resolveConversationId("123E4567-E89B-12D3-A456-426614174000"))
+                .isEqualTo("123e4567-e89b-12d3-a456-426614174000");   // one session per id, whatever the letter case
+
+        for (String bad : new String[] {"test-1", "../../etc/passwd", "123e4567-e89b-12d3-a456-42661417400", "'; DROP TABLE messages;--", "a".repeat(5000)}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> ChatService.resolveConversationId(bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 }

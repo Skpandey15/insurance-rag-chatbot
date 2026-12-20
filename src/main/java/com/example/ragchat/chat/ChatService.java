@@ -43,6 +43,8 @@ public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final Pattern CITATION = Pattern.compile("\\[(\\d{1,2})]");
+    private static final Pattern CONVERSATION_ID =
+            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     /** One or more adjacent markers such as " [1]" or "[2][3]", with the space in front of them. */
     private static final Pattern HISTORY_MARKERS = Pattern.compile("(?:\\s*\\[\\d{1,2}])+");
     private static final Pattern ABSTENTION = Pattern.compile(
@@ -234,9 +236,7 @@ public class ChatService {
             question = question.substring(0, chatCfg.maxQuestionChars());
         }
 
-        String convId = req.conversationId() == null || req.conversationId().isBlank()
-                ? UUID.randomUUID().toString()
-                : req.conversationId();
+        String convId = resolveConversationId(req.conversationId());
         Session session = sessions.getOrCreate(convId);
         if (req.context() != null) {
             session.setContext(req.context().state(), req.context().product());
@@ -264,11 +264,36 @@ public class ChatService {
         }
 
         session.addExchange(plan.safeQuestion(), result.answer());
+        saveSession(convId, session);
         persist(result, plan, state, product);
         log.info("chat decision={} model={} confidence={} latencyMs={} degraded={}",
                 result.decision(), result.model(), String.format("%.2f", result.confidence()),
                 result.latencyMs(), result.degraded());
         return result;
+    }
+
+    /**
+     * The client may send back only an id this server issued (a UUID). Anything else is refused, so a caller cannot
+     * make up ids to fill the session table, guess at someone else's, or write arbitrary text into the log.
+     */
+    static String resolveConversationId(String supplied) {
+        if (supplied == null || supplied.isBlank()) {
+            return UUID.randomUUID().toString();
+        }
+        String id = supplied.strip();
+        if (!CONVERSATION_ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("conversationId must be the id returned by the server");
+        }
+        return id.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** A failed save must not turn a good answer into an error: the next turn just loses its history. */
+    private void saveSession(String convId, Session session) {
+        try {
+            sessions.save(convId, session);
+        } catch (RuntimeException e) {
+            log.warn("Could not save the conversation state: {}", e.toString());
+        }
     }
 
     private ChatResult answer(

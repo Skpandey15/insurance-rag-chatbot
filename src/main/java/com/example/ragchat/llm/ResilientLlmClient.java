@@ -1,33 +1,74 @@
 package com.example.ragchat.llm;
 
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Wraps the real LLM with a circuit breaker and a fallback (design doc, section 6.2).
+ * Wraps the real LLM with a circuit breaker, a concurrency limit, a daily token budget and a fallback
+ * (design doc, section 6.2).
  *
- * <p>If the primary fails, or the breaker is open, the customer gets the search-mode answer instead of an error.
+ * <p>The customer gets the search-mode answer instead of an error when: the primary fails, the breaker is open,
+ * the day's token budget is spent, or too many calls are already in flight. A request turned away by the limit or
+ * the budget never reaches Claude, so it cannot count as a failure and cannot open the breaker for everyone else.
  * If the primary already streamed part of an answer before failing, we say so rather than silently splicing text.
  */
 public class ResilientLlmClient implements LlmClient {
 
     private static final Logger log = LoggerFactory.getLogger(ResilientLlmClient.class);
+    private static final long WARN_EVERY_MILLIS = 60_000;
 
     private final LlmClient primary;
     private final LlmClient fallback;
     private final CircuitBreaker breaker;
+    private final Semaphore slots;        // null = no limit
+    private final long queueWaitMillis;
+    private final DailyTokenBudget budget; // null = no budget
+    private final AtomicLong lastWarn = new AtomicLong(0);
 
     public ResilientLlmClient(LlmClient primary, LlmClient fallback, CircuitBreaker breaker) {
+        this(primary, fallback, breaker, 0, 0, null);
+    }
+
+    /**
+     * @param maxConcurrent   most primary calls in flight at once; 0 or less = no limit
+     * @param queueWaitMillis how long an extra request waits for a free slot before falling back
+     * @param budget          daily token budget, or null for none
+     */
+    public ResilientLlmClient(
+            LlmClient primary,
+            LlmClient fallback,
+            CircuitBreaker breaker,
+            int maxConcurrent,
+            long queueWaitMillis,
+            DailyTokenBudget budget) {
         this.primary = primary;
         this.fallback = fallback;
         this.breaker = breaker;
+        this.slots = maxConcurrent > 0 ? new Semaphore(maxConcurrent) : null;
+        this.queueWaitMillis = Math.max(0, queueWaitMillis);
+        this.budget = budget;
     }
 
     @Override
     public LlmResult generate(LlmRequest request, Consumer<String> onToken) {
-        if (breaker.allowRequest()) {
+        if (!breaker.allowRequest()) {
+            warnThrottled("Circuit breaker open; serving search mode without calling the LLM");
+            return fallback.generate(request, onToken).asDegraded();
+        }
+        if (budget != null && !budget.hasRoom()) {
+            warnThrottled("Daily token budget spent; serving search mode until the next UTC day");
+            return fallback.generate(request, onToken).asDegraded();
+        }
+        if (!acquireSlot()) {
+            warnThrottled("Too many Claude calls in flight; serving search mode for this request");
+            return fallback.generate(request, onToken).asDegraded();
+        }
+        try {
             AtomicBoolean streamedAnything = new AtomicBoolean(false);
             try {
                 LlmResult result = primary.generate(request, tok -> {
@@ -35,6 +76,9 @@ public class ResilientLlmClient implements LlmClient {
                     onToken.accept(tok);
                 });
                 breaker.recordSuccess();
+                if (budget != null) {
+                    budget.record(result.inputTokens() + result.outputTokens());
+                }
                 return result;
             } catch (RuntimeException e) {
                 breaker.recordFailure();
@@ -43,10 +87,37 @@ public class ResilientLlmClient implements LlmClient {
                     onToken.accept("\n\n(The answer was interrupted. Here are the relevant source passages instead.)\n\n");
                 }
             }
-        } else {
-            log.warn("Circuit breaker open; serving search mode without calling the LLM");
+        } finally {
+            releaseSlot();
         }
         return fallback.generate(request, onToken).asDegraded();
+    }
+
+    private boolean acquireSlot() {
+        if (slots == null) {
+            return true;
+        }
+        try {
+            return slots.tryAcquire(queueWaitMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private void releaseSlot() {
+        if (slots != null) {
+            slots.release();
+        }
+    }
+
+    /** One warning a minute is enough; a flood of throttled requests must not also flood the log. */
+    private void warnThrottled(String message) {
+        long now = System.currentTimeMillis();
+        long last = lastWarn.get();
+        if (now - last >= WARN_EVERY_MILLIS && lastWarn.compareAndSet(last, now)) {
+            log.warn(message);
+        }
     }
 
     @Override

@@ -3,11 +3,14 @@ package com.example.ragchat.web;
 import com.example.ragchat.chat.ChatRequest;
 import com.example.ragchat.chat.ChatResult;
 import com.example.ragchat.chat.ChatService;
+import com.example.ragchat.chat.SessionLimitException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,6 +44,9 @@ public class ChatController {
                 emitter.complete();
             } catch (IllegalArgumentException e) {
                 finishWithError(emitter, e.getMessage());
+            } catch (SessionLimitException | DataAccessResourceFailureException | TransientDataAccessException e) {
+                log.warn("Chat request refused: {}", e.toString());
+                finishWithError(emitter, "The service is busy or temporarily unavailable. Please try again in a moment.");
             } catch (Exception e) {
                 log.error("Chat request failed", e);
                 finishWithError(emitter, "Something went wrong. Please try again.");

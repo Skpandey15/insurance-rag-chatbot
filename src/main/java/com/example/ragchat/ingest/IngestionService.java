@@ -33,17 +33,29 @@ public class IngestionService {
     private final Chunker chunker;
     private final Embedder embedder;
     private final ChunkRepository repo;
+    private final IngestLock lock;
 
     public IngestionService(
-            AppProperties props, DocumentLoader loader, Chunker chunker, Embedder embedder, ChunkRepository repo) {
+            AppProperties props, DocumentLoader loader, Chunker chunker, Embedder embedder, ChunkRepository repo,
+            IngestLock lock) {
         this.props = props;
         this.loader = loader;
         this.chunker = chunker;
         this.embedder = embedder;
         this.repo = repo;
+        this.lock = lock;
     }
 
+    /**
+     * Indexes the documents unless another instance is already doing it (then it does nothing and says so), so
+     * several replicas can start at once.
+     */
     public synchronized IngestReport ingest(boolean force) {
+        return lock.runExclusively(() -> doIngest(force))
+                .orElseGet(() -> new IngestReport(0, 0, 0, 0, 0, List.of("skipped: another instance is indexing")));
+    }
+
+    private IngestReport doIngest(boolean force) {
         List<String> errors = new ArrayList<>();
         int ingested = 0;
         int unchanged = 0;

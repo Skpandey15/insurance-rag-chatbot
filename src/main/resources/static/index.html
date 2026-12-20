@@ -133,7 +133,13 @@ async function ask(text) {
   };
   try {
     const res = await fetch('/v1/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok || !res.body) { ui.bubble.textContent = 'Request failed (' + res.status + ').'; return; }
+    if (!res.ok || !res.body) {
+      // 429 (too many requests) and 503 (busy / temporarily unavailable) carry a customer-safe message.
+      let msg = 'Request failed (' + res.status + ').';
+      try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* not JSON: keep the generic text */ }
+      ui.bubble.textContent = msg;
+      return;
+    }
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
     for (;;) {
       const { value, done } = await reader.read();

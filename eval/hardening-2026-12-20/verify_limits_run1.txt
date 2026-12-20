@@ -1,0 +1,30 @@
+
+=== A: postgres session store, rate limit on (burst 5), search mode ===
+PASS A1 first question answered  [status=200 decision=ANSWER]
+PASS A2 session row written to Postgres  [row='2|CA|auto']
+PASS A3 after a restart the follow-up still knows the earlier question  [status=200 decision=ANSWER cites=['Auto Insurance - California > Collision coverage Auto Insurance - California', 'Auto Insurance - California > Comprehensive coverage Auto Insurance - California']]
+PASS A4 control: without the stored history it does not resolve to collision  [decision=ANSWER cites='homeowners insurance - texas > deductibles auto insurance - ']
+PASS A5 invalid conversationId 'test-1' rejected  [status=400]
+PASS A5 invalid conversationId '../../etc/pa' rejected  [status=400]
+PASS A5 invalid conversationId 'xxxxxxxxxxxx' rejected  [status=400]
+PASS A6 no non-UUID ids reached the session table  [count=0]
+PASS A7 rate limit: burst allowed then 429 with Retry-After  [200s=35 429s=25 retry-after=1]
+PASS A8 probes are never rate limited  [status=200]
+
+=== B: in-memory store capped at 2 sessions ===
+PASS B1 first two conversations accepted  [ids=2]
+PASS B2 a third new conversation is refused with 503 + Retry-After  [status=503 retry-after=30]
+PASS B3 a conversation already in progress still works  [status=200]
+
+=== C: database unreachable (a closed port; rag-pg is NOT touched) ===
+PASS C1 chat during a database outage is 503 with Retry-After (was 500)  [status=503 retry-after=5 took=3.1s]
+PASS C2 /readyz is 503 too  [status=503]
+PASS C3 /healthz stays 200 (the process is alive)  [status=200]
+
+=== D: live Claude: concurrency cap 1 and a 2,000-token daily budget ===
+PASS D1 three simultaneous requests with 1 slot: exactly one reaches Claude, the others get search mode  [degraded=[True, False, True] models=['search-mode', 'claude-opus-5-5', 'search-mode']]
+PASS D2 a second real call is still allowed (budget not yet spent)  [degraded=False first-call-tokens=1274]
+PASS D3 once the budget is spent the answer is search mode, with no Claude call  [degraded=True model=search-mode in=0]
+PASS D4 the degraded answer still cites sources  [citations=3]
+
+SUMMARY: 20/20 passed

@@ -24,6 +24,17 @@ app:
   admin-token: ${APP_ADMIN_TOKEN:}   # unset = admin endpoints answer to localhost only; set = header X-Admin-Token required
   lexicon-file: data/lexicon.tsv   # customer words -> document words; empty disables query expansion
   ingest-on-startup: true
+  session-store: memory     # memory = one instance only | postgres = shared, survives restarts, lets you run replicas
+
+  limits:                   # protects memory, the Claude bill and other customers (see LimitsProperties)
+    requests-per-minute: 30       # per client address on /v1/chat* and /v1/feedback; 0 = off. Loopback callers are exempt
+    burst: 10
+    trust-forwarded-for: false    # true only behind a proxy you control (reads the LAST X-Forwarded-For value)
+    exempt-loopback: true
+    max-sessions: 10000           # new conversations are refused (HTTP 503) above this many live ones
+    max-concurrent-llm-calls: 8   # per instance; extra requests wait llm-queue-wait-millis, then get search mode
+    llm-queue-wait-millis: 1500
+    daily-token-budget: 2000000   # input + output tokens per UTC day per instance; spent = search mode. 0 = off
 
   retrieval:
     candidates: 20            # per retriever (vector, keyword) before fusion

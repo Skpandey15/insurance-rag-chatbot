@@ -1,0 +1,27 @@
+PASS C1 two pods Running and Ready  [[['rag-chatbot-69cd97cf6-6tdn8', 'Running', 'true'], ['rag-chatbot-69cd97cf6-8cf6h', 'Running', 'true']]]
+PASS C2 PodDisruptionBudget present (minAvailable 1, one disruption allowed)  [1 1]
+PASS C3 the chat UI is served through the ingress  [status=200]
+PASS C4 /v1/admin/stats is NOT reachable through the ingress  [status=404]
+PASS C4 /v1/admin/eval.txt is NOT reachable through the ingress  [status=404]
+PASS C4 /healthz is NOT reachable through the ingress  [status=404]
+PASS C4 /readyz is NOT reachable through the ingress  [status=404]
+PASS C5 POST /v1/admin/reindex is NOT reachable through the ingress  [status=404]
+PASS C6a admin without the token is refused (401)  [status=401]
+PASS C6b golden eval run inside the cluster image: 0 unexpected failures  [Passed             : 89/106 (84%) | Unexpected failures: 0   (known gaps, tracked: 17)]
+PASS C7a first question answered through the ingress  [status=200]
+FAIL C7b 8 dependent follow-ups all resolve to the earlier collision question  [1/8]
+PASS C7c both pods served part of that conversation  [{'rag-chatbot-69cd97cf6-6tdn8': 5, 'rag-chatbot-69cd97cf6-8cf6h': 4}]
+FAIL C8a conversation kept its history while a pod was killed and replaced  [0 of 8 requests resolved the follow-up]
+PASS C8b no request failed while one pod was gone (the other pod served)  [8 requests, all 200, replacement ready in 16s]
+PASS C8c a fresh pod replaced it  [[['rag-chatbot-69cd97cf6-8cf6h', 'Running', 'true'], ['rag-chatbot-69cd97cf6-985xz', 'Running', 'true']]]
+PASS C9a while another session holds the indexing lock, reindex is skipped  [status=200 errors=['skipped: another instance is indexing']]
+FAIL C9b once the lock is free, reindex runs again (documents unchanged)  [status=200 report={'documentsSeen': 0, 'ingested': 0, 'unchanged': 0, 'errors': ['skipped: another instance is indexing']}]
+(waiting 70 s so the earlier requests are forgiven before the rate-limit test)
+PASS C10a burst through the ingress: some answered, then 429 with Retry-After  [200s=20 429s=60 retry-after=2]
+PASS C10b forging X-Forwarded-For does not buy a fresh allowance  [status=429]
+PASS C10c the UI page itself is never rate limited  [status=200]
+
+SUMMARY: 18/21 passed
+  FAILED: C7b 8 dependent follow-ups all resolve to the earlier collision question 1/8
+  FAILED: C8a conversation kept its history while a pod was killed and replaced 0 of 8 requests resolved the follow-up
+  FAILED: C9b once the lock is free, reindex runs again (documents unchanged) status=200 report={'documentsSeen': 0, 'ingested': 0, 'unchanged': 0, 'errors': ['skipped: another instance is indexing']}

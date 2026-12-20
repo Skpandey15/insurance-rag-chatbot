@@ -13,6 +13,15 @@ public class Session {
     private String product;
     private volatile Instant lastUsed = Instant.now();
 
+    /** Rebuilds a session from stored state (used by shared stores such as {@link JdbcSessionStore}). */
+    public static Session restore(List<Turn> storedTurns, String state, String product) {
+        Session s = new Session();
+        s.turns.addAll(storedTurns);
+        s.state = state;
+        s.product = product;
+        return s;
+    }
+
     public synchronized List<Turn> recentTurns(int maxTurns) {
         int from = Math.max(0, turns.size() - maxTurns);
         return List.copyOf(turns.subList(from, turns.size()));
