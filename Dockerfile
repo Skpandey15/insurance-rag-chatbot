@@ -8,7 +8,7 @@ RUN mvn -B -ntp -q -DskipTests package \
  && cp target/insurance-rag-chatbot-*.jar app.jar
 
 # ---- run: glibc JRE on purpose (ONNX Runtime has no musl/Alpine build), non-root
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build /build/app.jar app.jar
