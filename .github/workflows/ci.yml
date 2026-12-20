@@ -124,6 +124,7 @@ jobs:
       - name: Scan the image for known vulnerabilities (report only)
         id: scan
         continue-on-error: true
+        timeout-minutes: 8   # a stalled scan must not eat the job's whole 25 minutes: continue-on-error cannot recover from a job timeout
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
         with:
           image: rag-chatbot:ci
