@@ -407,6 +407,22 @@ with no status line is still open.
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
     an agreed p95 at the expected peak with headroom, and overload shows up as 429s, not crashes.
+    **Status:** Partly: a load-test tool and what it showed, but no capacity number I would stand behind. `eval/load-test-2026-12-20/loadtest.py`
+    drives a scratch database and the jar with a closed loop (N workers, each asking the next of the 57 answerable golden questions
+    as soon as the last answer arrives), steps N up to 256, and records throughput, p50/p95/p99, JVM CPU and memory, GC, the database
+    connections afterwards and the VM's own CPU. No Claude calls, so it costs nothing and does not say what Claude mode can carry.
+    What I can say: (1) **A search-mode answer costs about 75 to 110 ms of JVM CPU** (seven measurements, calm and busy VM alike:
+    76, 76, 79, 79, 85, 104 and 108 ms), so roughly 10 to 13 answers a second per core (probably mostly the cross-encoder; I did not profile it). The pod asks for
+    250m CPU and has no limit; that request is probably too low, but I have not changed it because there is no agreed peak to size for.
+    (2) In two short windows when the VM was calm (5 to 6 s per level, so only a sketch) one JVM on a 15-core laptop did 100 to 144
+    answers a second at 2 to 4 workers with p95 under 70 ms, 0 errors, 480 to 850 MB resident with a 921 MB heap (the pod's
+    setting) and no full GC. Absolute numbers on the 4-CPU VM will be lower. (3) **With the VM busy, requests hang instead of failing.** The VM
+    that runs Postgres was also running four k3d clusters, 4.4 to 5.5 busy cores of 4 every time I sampled it over about an hour, and the app's database round trip read up to 486 ms; at 4 workers
+    four requests took 39 s each and nothing timed out. Only getting a pooled connection has a timeout (3 s); a query that is slow
+    has none, and no request has a deadline. A statement timeout and a per-request deadline that answers 503 are the fix; not done.
+    **Not measured:** the overload levels (64 to 256 workers) and the SSE comparison never ran validly because of that VM,
+    so "overload shows up as 429s, not crashes" is still unproven; Claude mode; autoscaling. To get the real curve, stop the other
+    clusters and run `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
 13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
     tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
     redaction recall on real, consented data.

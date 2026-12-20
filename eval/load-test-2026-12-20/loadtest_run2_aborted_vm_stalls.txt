@@ -1,0 +1,12 @@
+questions: 57 answerable golden-set questions; level length 30 s
+machine: {"cpu": "Apple M5 Pro", "logical_cpus": 15, "memory_gb": 24, "os": "macOS-27.2.1-arm64-arm-64bit", "java": "openjdk version \"27\" 2026-09-15", "load_avg_before": [7.91, 7.96, 6.52]}
+ready after 8 s (includes indexing the documents)
+chunks in the index: 70
+   warm-up N=4      24.2 req/s  ok=100.0%  p50=  105 p95=  511 p99= 1078 max=1078 ms  jvm=2.05 cores  rss=370 MB  N/(X*R)=0.99  {200: 249} {'ANSWER': 222, 'NO_ANSWER': 27}
+             environment: NOISY START  vm idle=5.3 cores, db probe=116 ms, vm during=5.36 cores, mac load=7.7
+      sync N=1       4.0 req/s  ok=100.0%  p50=  131 p95=  739 p99= 1782 max=2142 ms  jvm=0.43 cores  rss=317 MB  N/(X*R)=1.0  {200: 122} {'ANSWER': 106, 'NO_ANSWER': 16}
+             environment: NOISY START  vm idle=5.48 cores, db probe=4 ms, vm during=5.44 cores, mac load=8.1
+      sync N=2       5.1 req/s  ok=100.0%  p50=  326 p95=  899 p99= 1120 max=1380 ms  jvm=0.53 cores  rss=335 MB  N/(X*R)=1.0  {200: 153} {'ANSWER': 132, 'NO_ANSWER': 21}
+             environment: NOISY START  vm idle=5.48 cores, db probe=223 ms, vm during=5.45 cores, mac load=8.3
+      sync N=4       0.1 req/s  ok=100.0%  p50=39380 p95=39381 p99=39381 max=39381 ms  jvm=0.01 cores  rss=288 MB  N/(X*R)=1.0  {200: 4} {'ANSWER': 3, 'NO_ANSWER': 1}
+             environment: NOISY START  vm idle=5.37 cores, db probe=486 ms, vm during=4.51 cores, mac load=7.2
