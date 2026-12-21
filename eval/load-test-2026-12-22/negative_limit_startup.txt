@@ -1,0 +1,17 @@
+# jar started with --app.limits.max-concurrent-chats=-1 against a scratch database (2026-12-22). Output lines 30-48, nothing else removed.
+2026-12-21T18:40:14.364+05:30 ERROR 24653 --- [insurance-rag-chatbot] [           main] o.s.b.d.LoggingFailureAnalysisReporter   : 
+
+***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+Failed to bind properties under 'app.limits' to com.example.ragchat.config.LimitsProperties:
+
+    Reason: java.lang.IllegalArgumentException: app.limits.max-concurrent-chats is -1: use 0 to switch the chat admission limit off, or a positive number of chat requests answered at once. A negative number is refused rather than read as 'off', so a mistake cannot remove the protection silently.
+
+Action:
+
+Update your application's configuration
+

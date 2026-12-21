@@ -137,7 +137,7 @@ Operating notes:
   (`APP_LIMITS_TRUSTFORWARDEDFOR=true`); the gateway uses the connection's own address and ignores that header. Behind a cloud load
   balancer set `ipStrategy.depth` in the middleware, or every customer looks like one address.
 - **Connections and load.** Each pod keeps 16 database connections open (`hikari.maximum-pool-size`), so 2 pods hold 32 of
-  Postgres's default 100. A pod answers at most 8 questions at once (`app.limits.max-concurrent-chats`); the next waits 250 ms and is
+  Postgres's default 100. A pod answers at most 8 questions at once (`app.limits.max-concurrent-chats`); the next waits up to 1 s and is
   then refused with 429 + `Retry-After: 1`. The page and the probes are not limited, so a busy pod is not restarted for being busy.
   Both numbers are sized from a laptop run, not from the pod, and the 8 is too low once Claude is switched on (see step 12).
 - **Claude in the cluster:** create the secret yourself (never paste a key into chat), then restart the app:
@@ -222,12 +222,12 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | Situation | Response | Setting (default) |
 |---|---|---|
 | A client is over its rate at the gateway (all pods together) | 429 + `Retry-After` (plain text; the page shows a friendly message) | Middleware `gateway-ratelimit` in `k8s/ingress.yaml`: 30 a minute, burst 10 |
-| This instance is already answering `max-concurrent-chats` questions and none finished within `chat-queue-wait-millis` (`POST /v1/chat`, `/v1/chat/sync`) | **429 + `Retry-After: 1`** and `{"error": "The service is busy answering other questions right now. Your question was not processed and nothing was saved; ..."}`, before the body is read and before any retrieval, embedding or database work. The page, `/healthz`, `/readyz`, `/v1/feedback` and `/v1/admin/**` are not limited | `max-concurrent-chats` (8; 0 = off), `chat-queue-wait-millis` (250), `chat-retry-after-seconds` (1) |
+| This instance is already answering `max-concurrent-chats` questions and none finished within `chat-queue-wait-millis` (`POST /v1/chat`, `/v1/chat/sync`) | **429 + `Retry-After: 1`** and `{"error": "The service is busy answering other questions right now. Your question was not processed and nothing was saved; ..."}`, before the body is read and before any retrieval, embedding or database work. The page, `/healthz`, `/readyz`, `/v1/feedback` and `/v1/admin/**` are not limited | `max-concurrent-chats` (8; 0 = off; below 0 fails the start), `chat-queue-wait-millis` (1000), `chat-retry-after-seconds` (1) |
 | A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` at one pod | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt unless signed in (a signed-in caller is counted by identity) |
 | `conversationId` is not a UUID the server issued | 400 | |
 | The service already holds too many live conversations (new ones only) | 503 + `Retry-After: 30` | `max-sessions` (10,000) |
 | Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s), `hikari.maximum-pool-size` (16, was the unset default 10) |
-| The answer was produced but its turn could not be stored (session state, conversation log) | **200 with the answer and `stored: false`** (also in the streaming `final` event; the page tells the customer a follow-up may not remember it). An ERROR line names the conversation and message, `/v1/admin/stats` counts it. Not a 503: see below | none |
+| The answer was produced but its turn could not be stored (session state, conversation log) | **200 with the answer and `stored: false`** (also in the streaming `final` event; the page tells the customer a follow-up may not remember it, and does not offer the feedback buttons on that answer, which the server could not attach feedback to). An ERROR line names the conversation and message, `/v1/admin/stats` counts it. Not a 503: see below | none |
 | A database statement runs longer than the limit, or waits for a lock someone else holds | 503 + `Retry-After: 5` | Postgres itself enforces `statement_timeout` (5 s) and `lock_timeout` (3 s), set for every pooled connection in `spring.datasource.hikari.data-source-properties.options` |
 | The database host goes silent (no error, no answer) | 503 once the driver gives up | `socketTimeout` (130 s, above the 120 s batch limit), `connectTimeout` (3 s): the backstop when the server cannot enforce anything |
 | A chat request is still running after its deadline (slow database, slow Claude call, anything without a limit of its own) | `POST /v1/chat/sync`: 503 + `Retry-After: 5`. `POST /v1/chat` (stream): an `error` event, because the status line is already 200 | `app.timeouts.request-deadline-seconds` (45; must exceed `app.llm.timeout-seconds`, 30; 0 = off) |
@@ -237,19 +237,25 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 **Overload and unstored turns (2026-12-22).** The first valid load test (step 12) showed that past about 100 concurrent callers the
 service failed with "Database unavailable" 503s after the CPU work was done (the 10-connection pool starved while requests queued
 for the CPU), and answered some turns 200 without storing them, with only a WARN in the log. Now: (1) at most 8 questions are
-answered at once per pod, a ninth waits 250 ms and is then refused with 429 before any work; (2) the pool is 16 on purpose (8
+answered at once per pod, a ninth waits up to 1000 ms and is then refused with 429 before any work; (2) the pool is 16 on purpose (8
 admitted + 4 for indexing and the purge + 4 for the rest; a test keeps the two in step; measured peak use 8, nobody waited); (3) a
 turn that cannot be stored is answered and flagged, because a 503 after the two separate writes could mean "stored and answered
 503" (what `CommitGate` prevents), a finished answer would be thrown away and paid for again, and a stream cannot take its tokens
-back. Measured on the same test (`eval/load-test-2026-12-22/NOTES.md`): at 256 workers 361 failures (9.1 %) became 25,351
-refusals (86.8 %) and 0 failures, the p95 of answers 4.3 s became 0.35 s, 0 answers were left unstored (57 before), the pool never
-had a waiter, nothing leaked, 0 log errors (425 before). **What it costs:** refusals start at about 30 concurrent callers, and
-are 44 % at 64, where before everything was answered (p95 1.06 s). The wait is a setting: with `chat-queue-wait-millis=1000`
-nothing is refused up to 64 and the p95 of answers is 0.5 s there, but every answer at saturation has waited about a second.
-Throughput did not change (the CPU is the limit). **Still weak:** the numbers come from a laptop, not the pod; in Claude mode the
-slot is held during the Claude call, so 8 is too low there (raise `max-concurrent-chats` first; unmeasured); `Retry-After` is a
-fixed 1 s with no jitter; the 429 was checked on the app, not through the ingress, whose own limit (30 a minute per client) a real
-client meets first; the per-client rate limiter counts a streaming request twice (found, not fixed, see the notes).
+back. Measured on the same test (`eval/load-test-2026-12-22/NOTES.md`), **at 256 workers with the shipped 1000 ms wait**: the
+361 failures (9.1 %) became 0 failures and refusals of 50.5 % (3,865; 35.7 %, 2,743, in a second run on the final jar), the p95 of
+answers was 1.08 to 1.10 s (4.3 s before; worst 1.2 s against 8.9 s), 0 answers were left unstored (57 before), the pool never had a waiter (peak use 8 of 16), nothing leaked, 0 log errors (425
+before). With a 250 ms wait, the first value shipped, the same level gave 86.8 % refused and a p95 of 0.35 s. **What it costs:**
+the wait is a policy, and I measured both ends. With 1000 ms nothing is refused up to 64 callers (p95 0.5 s there, 1.06 s before)
+and 0.9 % at 128, but every answer at saturation has waited about a second and half of the callers at 256 are refused after waiting
+that second. With 250 ms refusals start at about 30 callers and are 44 % at 64, where before everything was answered. **The owner
+chose 1000 ms (2026-12-22)**; `APP_LIMITS_CHATQUEUEWAITMILLIS=250` is the other. The 1000 ms numbers come from one supplementary run
+on a busier machine (levels 32 to 256), plus one 30-second level (256) on the final jar. Levels below 32 workers never reach the limit, so they were not repeated. Throughput did not change (the CPU is the limit). **Still weak:** the
+numbers come from a laptop, not the pod; in Claude mode the slot is held during the Claude call, so 8 is too low there (raise
+`max-concurrent-chats` first; unmeasured; this stays the blocker for switching Claude mode on); `Retry-After` is a fixed 1 s with no
+jitter; the 429 was checked on the app, not through the ingress, whose own limit (30 a minute per client) a real client meets first;
+the per-client rate limiter counts a streaming request twice (found, not fixed, see the notes). A negative
+`max-concurrent-chats` fails the start with a message that names the setting (it used to be clamped to 0, which switches the limit
+off); 0 still means no limit.
 
 **How the timeouts fit together (2026-12-21).** Four limits, shortest first: a lock wait ends after 3 s, a statement after 5 s (both
 enforced by Postgres, so they hold even when this process is stuck), the whole chat request after 45 s (enforced here: the work runs
@@ -532,19 +538,22 @@ with no status line is still open.
     connection-pool timeout (pool of 10, not set in `application.yml`) reported as "Database unavailable" although the database was
     fine, with no `Retry-After`; and 57 turns were answered with 200 but never stored (only a WARN in the log).
     **Fixed and re-measured 2026-12-22** (`eval/load-test-2026-12-22/`, same test, same machine, VM idle): an admission limit
-    (8 questions at once per pod, 250 ms of waiting, then 429 + `Retry-After` before any work), a pool of 16 chosen from the numbers,
-    and unstored turns that are flagged, logged at ERROR and counted. **At 256 workers: 361 failures (9.1 %) became 0; 25,351
-    requests (86.8 %) were refused with 429; the p95 of answers went from 4.3 s to 0.35 s (worst 8.9 s to 0.45 s); answers per second
-    did not change (114 to 127, and 148 in a confirmation run: the CPU is the limit, the spread of this machine is about 15 %);
-    0 answers unstored (57 before); the pool never had a waiter (peak use 8 of 16); no slot leaked; 0 log errors (425 before);
-    healthy 5 s later (20 of 20, p50 14 ms).** So **"overload shows up as 429s, not crashes" is now met in search mode on this
-    laptop**. Checked live on the real jar as well (`verify_live.py`, 19 of 19: the 429, its `Retry-After` and message, the page
-    and probes staying open, a failed session save and a failed log write each answered and flagged), and the 36 new tests each fail
-    when their behaviour is broken on purpose (24 mutations, none survived). **What it costs, and what is still weak:** refusals
-    start at about 30 concurrent callers (0.7 % at 32, 44 % at 64) where before everything was answered at p95 1.06 s; answers per
-    second at 32 and 64 workers were 8 to 15 % lower than the old run (noise or a cost of shedding: not established); with
-    `chat-queue-wait-millis=1000` nothing is refused up to 64 workers (p95 0.5 s) but every answer at saturation waits about a second,
-    so the wait is a policy that needs the agreed p95 this step still lacks. **The "agreed p95 at the expected peak with headroom"
+    (8 questions at once per pod, up to 1000 ms of waiting, then 429 + `Retry-After` before any work), a pool of 16 chosen from the numbers,
+    and unstored turns that are flagged, logged at ERROR and counted. **At 256 workers, with the queue wait of 1000 ms that ships:
+361 failures (9.1 %) became 0; 36 to 51 % of the requests (two runs: 35.7 % and 50.5 %) were refused with 429 after waiting up to
+a second; the p95 of answers went from 4.3 s to 1.08 to 1.10 s (worst 8.9 s to 1.2 s); answers per second did not fall (114 before;
+122 and 160 in the two runs, so the share refused depends on how fast that run's machine was: the spread is larger than the 15 %
+seen elsewhere, and the slower run was made on a busier Mac); 0 answers unstored (57 before); the pool never had a waiter (peak use 8 of 16); no slot leaked; 0 log
+errors (425 before); healthy afterwards (20 of 20, p50 10 ms, both runs).** With the 250 ms wait that first shipped (main run): 86.8 % refused,
+p95 0.35 s, 127 answers a second. So **"overload shows up as 429s, not crashes" is now met in search mode on this laptop**. Checked
+live on the real jar as well (`verify_live.py`, 19 of 19: the 429, its `Retry-After` and message, the page and probes staying open,
+a failed session save and a failed log write each answered and flagged), and the new tests each fail when their behaviour is broken
+on purpose (33 mutations, none survived). **What it costs, and what is still weak:** the queue wait is a policy and I measured both
+ends. **1000 ms (chosen by the owner, shipped):** nothing is refused up to 64 workers (p95 0.5 s, where before 1.06 s), 0.9 % at
+128, but every answer at saturation has waited about a second and 36 to 51 % of 256 callers are refused after waiting that second.
+**250 ms (the alternative):** refusals start at about 30 callers (0.7 % at 32) and are 44 % at 64, with p95 0.35 s throughout.
+Answers per second at 32 and 64 workers were 8 to 15 % lower than the old run with 250 ms (noise or a cost of shedding: not
+established), and about the old value with 1000 ms. Both settings need the agreed p95 this step still lacks. **The "agreed p95 at the expected peak with headroom"
     half of this step is still open**, and the sizing is for one laptop JVM that saw 4 CPUs: **not measured:** the pod's own CPU,
     Claude mode (the slot is held during the Claude call, so 8 is probably too low there), autoscaling, an open-loop arrival
     process, clients that honour `Retry-After`, two pods against Postgres, indexing or the purge during a load. To repeat it:
