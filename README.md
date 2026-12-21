@@ -486,7 +486,7 @@ with no status line is still open.
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
     an agreed p95 at the expected peak with headroom, and overload shows up as 429s, not crashes.
-    **Status:** Partly: a load-test tool and what it showed, but no capacity number I would stand behind. `eval/load-test-2026-12-20/loadtest.py`
+    **Status:** Partly: a first valid run (2026-12-21, below), but no capacity number I would stand behind. `eval/load-test-2026-12-20/loadtest.py`
     drives a scratch database and the jar with a closed loop (N workers, each asking the next of the 57 answerable golden questions
     as soon as the last answer arrives), steps N up to 256, and records throughput, p50/p95/p99, JVM CPU and memory, GC, the database
     connections afterwards and the VM's own CPU. No Claude calls, so it costs nothing and does not say what Claude mode can carry.
@@ -501,9 +501,17 @@ with no status line is still open.
     has none, and no request has a deadline. A statement timeout and a per-request deadline that answers 503 are the fix: **implemented
     and checked against a real Postgres 2026-12-21** (see "Limits and error responses"; a held table lock now gives 503 in 2 to 4 s
     instead of a hang). The 39 s stall itself has not been re-measured, because that needs the quiet machine described below.
-    **Not measured:** the overload levels (64 to 256 workers) and the SSE comparison never ran validly because of that VM,
-    so "overload shows up as 429s, not crashes" is still unproven; Claude mode; autoscaling. To get the real curve, stop the other
-    clusters and run `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
+    **The valid run, 2026-12-21** (`eval/load-test-2026-12-21/`, VM idle at every level, one 8-minute run, on the Mac, not in a pod;
+    the load generator shared the Mac's cores): throughput levels off at **about 125 to 150 answers a second from 4 workers on**
+    (about 84 ms of JVM CPU per answer); after that only waiting grows (p95 54 ms at 4 workers, 0.42 s at 32, 1.06 s at 64, 2.5 s at 128,
+    4.3 s at 256). No errors up to 64 workers; 0.2 % at 128; **9.1 % 503s at 256**. After the heaviest level the service answered
+    20 of 20 at its baseline speed, no full GC, memory flat. **Two defects found:** all overload failures are the 3 s connection
+    pool timeout (pool of 10, not set in `application.yml`) reported as "Database unavailable" although the database was fine, with no
+    `Retry-After`, so **"overload shows up as 429s, not crashes" is NOT met**; and **57 turns were answered with 200 but never stored**
+    (only a WARN in the log), so a follow-up in that conversation can lose its context. Both appear only past about 100 concurrent
+    requests on this machine and are **not fixed yet**. **Not measured:** the pod's own CPU, Claude mode, autoscaling, an open-loop arrival
+    process. To repeat it: `LOADTEST_K3D_CONTEXT=k3d-platform` plus a port-forward to `postgres-0` on 5433 (see the notes), or the
+    `rag-pg` container, then `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
 13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
     tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
     redaction recall on real, consented data.
