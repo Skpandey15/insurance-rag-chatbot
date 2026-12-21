@@ -57,21 +57,6 @@ class TimeoutConfigTest {
     }
 
     @Test
-    void schemaSqlRaisesItsOwnLimitsAndGivesTheConnectionBackWithThePoolsLimits() throws Exception {
-        String sql = new String(new ClassPathResource("schema.sql").getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int set = sql.indexOf("SET statement_timeout");
-        int lock = sql.indexOf("SELECT pg_advisory_lock(7301002)");
-        int unlock = sql.indexOf("SELECT pg_advisory_unlock(7301002)");
-        int reset = sql.indexOf("RESET statement_timeout");
-        int resetLock = sql.indexOf("RESET lock_timeout");
-
-        assertThat(set).as("raised before it waits on the advisory lock").isPositive().isLessThan(lock);
-        assertThat(sql).contains("SET lock_timeout");
-        assertThat(reset).as("reset after the last statement, or the long limit leaks into the pool").isGreaterThan(unlock);
-        assertThat(resetLock).isGreaterThan(unlock);
-    }
-
-    @Test
     void batchWorkThatForgetsToBeInATransactionFailsLoudlyInsteadOfSilentlyKeepingTheShortLimit() {
         assertThatThrownBy(() -> MaintenanceTimeouts.relax(null))
                 .isInstanceOf(IllegalStateException.class)

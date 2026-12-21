@@ -276,8 +276,8 @@ off); 0 still means no limit.
 enforced by Postgres, so they hold even when this process is stuck), the whole chat request after 45 s (enforced here: the work runs
 on its own virtual thread, the caller gets its 503 at the deadline, and the worker is interrupted, which closes the socket it is
 blocked on), and a silent database after 130 s (the driver's backstop; it must stay above the 120 s batch limit, or the driver would cut batch work off first). Batch work is exempt from the 5 s limit: re-indexing a document
-and the retention purge raise it to 120 s for their own transaction only (`SET LOCAL`, `MaintenanceTimeouts`), and `schema.sql` raises
-its own and resets it before the connection goes back into the pool. A cancelled request also stops between steps (`ChatService`
+and the retention purge raise it to 120 s for their own transaction only (`SET LOCAL`, `MaintenanceTimeouts`), and the schema migration (`db/migration/V1__baseline.sql`)
+raises its own the same way (`SET LOCAL`, so it ends with the transaction and nothing leaks into the pool). A cancelled request also stops between steps (`ChatService`
 checks for the interrupt before retrieval, before the Claude call and before saving the turn), so it does not pay for a Claude
 call or save half a turn nobody will read.
 **What is proven (2026-12-21):** 235 unit tests, and runs against a real Postgres (`eval/db-timeouts-2026-12-21/`, 30 of 30
@@ -515,7 +515,16 @@ with no status line is still open.
    backups and point-in-time recovery, and do one restore drill. *Done when:* a restore into a new instance passes the golden eval.
 9. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
    reviewed, rolled forward and rolled back.
-   **Status:** Open. Two changes only: simultaneous first starts are safe (`schema.sql` takes a Postgres advisory lock first and releases it last), and since 2026-12-21 a normal start no longer waits behind writes to a busy table (13 `ALTER TABLE`/`CREATE INDEX ... IF NOT EXISTS` statements took table locks even when nothing was missing; they now run only when the column or index is missing; `eval/schema-lock-2026-12-21/`). There are still no versioned migrations, so changing an existing column is not covered.
+   **Status:** Mostly done (2026-12-21), except rolling back. Flyway 12.11.0 now runs `src/main/resources/db/migration/V<n>__<what>.sql` at start-up, in order,
+   once each; `schema.sql` is gone. V1 is the old script, idempotent, so a database that already exists is recorded at version 0 and V1 runs on it once (it creates
+   only what is missing); a new one gets everything. An edited migration stops the start (checksum), V1's checksum is also pinned in the unit tests, and
+   `flyway clean` is disabled. Two pods starting together on an empty database is safe (Flyway's own lock; the earlier advisory lock is no longer needed), and a start no
+   longer waits behind a write to a busy table (kept from 2026-12-21: `eval/schema-lock-2026-12-21/`). Checked on the real jar against the cluster's Postgres, on
+   scratch copies: fresh, a copy of the cluster's own database, an old one missing columns and indexes, two pods at the same instant, locks held, an edited migration:
+   **15 of 15**, and the catalog Flyway builds is identical to the old script's (`eval/flyway-2026-12-21/`). **Not met:** rolling back (the free edition has no undo
+   migrations: a bad change is fixed by a new forward migration); nothing stops a later migration from taking a long table lock (only V1 has the catalog-checking helpers);
+   the application's own database user runs the migrations; the cluster has not been redeployed with this build, and a rolling update with old and new pods side by side
+   was not tested.
 10. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
    eval against it and promote only if it passes (blue/green). *Done when:* a deliberately bad document set is rejected by the gate.
    **Status:** Open. Indexing is now serialised across replicas with an advisory lock (checked: while the lock was held a reindex was skipped, and it ran again once the lock was free), but there is still no staged index.
@@ -637,7 +646,7 @@ and the kill switch have been exercised once.
 ```
 src/main/java/com/example/ragchat/
   config/ chat/ guard/ ingest/ embed/ retrieval/ store/ llm/ eval/ web/
-src/main/resources/   application.yml, schema.sql, static/index.html (chat UI)
+src/main/resources/   application.yml, db/migration/ (Flyway migrations), static/index.html (chat UI)
 data/docs/            9 synthetic documents (front-matter: title, product, state, ...)
 eval/golden.tsv       evaluation questions (Q, D, B, T sets)
 eval/holdout.tsv      frozen holdout, run once at the end

@@ -1,0 +1,18 @@
+PASS R0 reference catalog read from the cluster's own database  [75 lines]
+FAIL F1 empty database: the app starts and Flyway applies V1  [up in 3.3 s, history=['1:SQL:true']]
+PASS F1b the catalog Flyway built is IDENTICAL to the one the old schema.sql built
+PASS F1c no ERROR in the log  [[]]
+FAIL F2 existing database: baselined at 0, then V1 applied  [up in 2.1 s, history=['0:BASELINE:true', '1:SQL:true']]
+PASS F2b nothing changed in the catalog or the data  [rows before/after 25030,70,12460]
+PASS F2c no ERROR in the log  [[]]
+PASS F3 setup: the copy really lost 3 columns and 3 indexes
+PASS F3b old database: V1 puts back every column and index that was missing  [up in 2.1 s]
+FAIL F4 two pods at once on an empty database: both start, V1 is recorded exactly once  [up in 3.3 s and 3.3 s, history=['1:SQL:true']]
+PASS F4b no ERROR in either log  [[]]
+PASS F4c the catalog is the same as the reference
+PASS F5 up-to-date database, a write lock held on every busy table: start-up is not delayed  [calm 2.0 s, with locks held 2.5 s]
+FAIL F5b first start after the upgrade (V1 runs) with the same locks held: still not delayed  [6.1 s, history=['0:BASELINE:true', '1:SQL:true']]
+PASS F6 a changed checksum: the app does NOT start and says why  [refused: Migration checksum mismatch for migration version 1]
+
+11 of 15 checks passed
+exit 1

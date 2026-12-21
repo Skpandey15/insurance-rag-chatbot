@@ -60,6 +60,18 @@
       <version>10.11.1</version>
     </dependency>
 
+    <!-- Versioned schema migrations (src/main/resources/db/migration). Versions come from Spring Boot's own dependency list.
+         flyway-database-postgresql is the PostgreSQL support module Flyway has shipped separately since version 10. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
     <!-- In-process embedding model (all-MiniLM-L6-v2, 384 dims, runs on ONNX Runtime).
          No API key or network call needed to embed. Used only behind our Embedder interface. -->
     <dependency>
