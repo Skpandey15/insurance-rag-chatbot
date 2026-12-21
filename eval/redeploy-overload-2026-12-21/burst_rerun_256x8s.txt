@@ -1,0 +1,7 @@
+pod=rag-chatbot-db9d7f889-nl2hh callers=256 seconds=8.0 wall=8.9s
+statuses: {200: 2357, 429: 7} | refused share 0.3%
+answered 2357 = 266/s, p50 948 ms, p95 1022 ms, max 1054 ms
+refused median 1005 ms, Retry-After ['1'], body ['{"error":"The service is busy answering other questions right now. Your question was not processed and nothing was saved']
+server counters: admitted +2358 (callers saw 2357 answers), shed429 +7 (callers saw 7 refusals)
+after: inFlight 0, waiting 0, dbPool {'maximumPoolSize': 16, 'active': 0, 'idle': 16, 'waitingForAConnection': 0}, turnsNotStored 0 -> 0, next request 200
+COUNTERS MATCH THE CALLERS

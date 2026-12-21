@@ -25,6 +25,29 @@ Python threads, each asking the next of four questions with no pause; admin coun
 - With 48 callers the 1 s queue absorbs everyone (8 slots, about 125 answers a second): nothing is refused. Shedding starts when the
   queue cannot drain inside the wait, as the laptop run predicted. 50.5 % is inside the 36 to 51 % range the laptop runs gave.
 
+## Repeating it with a saved script gave a very different refused share (`burst.py`)
+
+The two bursts above came from an ad hoc script I did not keep (so Sourcery was right that nothing in the repo reproduced them).
+`burst.py` is a rewrite with the same method: its own port-forward to one pod, closed loop, four questions in rotation, admin
+counters before and after. Run on the same pod a little later (`burst_rerun_256x8s.txt`, `burst_rerun_256x20s.txt`):
+
+| Callers x time | Answered | Refused | Answer p50 / p95 / max | Server counters |
+|---|---|---|---|---|
+| 256 x 8 s | 2,357 (266 a second) | 7 (0.3 %) | 948 / 1,022 / 1,054 ms | admitted +2,358 (the extra one is the probe), shed429 +7 |
+| 256 x 20 s | 5,573 (267 a second) | 10 (0.2 %) | 952 / 1,011 / 1,058 ms | admitted +5,574, shed429 +10 |
+
+- The counters equal what the callers counted again, the pool never waited, `turnsNotStored` stayed 0, and the next request answered.
+- **But the refused share went from 50.5 % to 0.2 %, and answers a second from 127 to 267, on the same pod with the same 256 callers.**
+  With 8 slots, 256 callers wait about 256 / (answers a second) seconds in the queue: 2.0 s at 127 a second (so half are refused after
+  waiting the 1 s), 0.96 s at 267 a second (so nearly all get in, just under the wait). The gate only sheds when the queue cannot
+  drain inside the wait, and these four questions are answered in about 30 ms each, the first run's in about 63 ms.
+- I do not know why the two question sets differ in cost (the first run's questions were not kept). A candidate, **not tested**: identical
+  repeated questions hit the text-to-embedding cache in `SemanticRelevance`, so the question is not embedded again.
+- So read "50.5 % refused" as one measurement under a heavier per-answer cost, not as what 256 callers always produce. What both runs
+  support is the behaviour: no status other than 200 and 429, refusals carry `Retry-After: 1` and the honest body, the counters are
+  exact, nothing is left unstored, and the pod recovers at once. What is still missing is a cost-per-answer profile with realistic,
+  varied questions and a stated peak, which is the open half of README step 12.
+
 ## What this does not show
 
 - The pod's CPU (not sampled; the pod has no CPU limit, so it can use the VM's 4 CPUs), a burst through the ingress (the gateway's own
