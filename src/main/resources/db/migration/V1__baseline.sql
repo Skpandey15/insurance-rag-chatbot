@@ -1,23 +1,26 @@
--- Serialise schema creation across app instances. CREATE TABLE IF NOT EXISTS is NOT safe when two instances run it at
--- the same moment on an empty database (one fails with "duplicate key ... pg_type_typname_nsp_index", seen when two
--- pods started together). This session-level advisory lock sits on the connection that runs the script; it is
--- released by the last line, or by Postgres if the connection dies, so a crashed starter cannot block the others.
--- Every pooled connection starts with a short statement_timeout and lock_timeout (application.yml), which suits a customer
--- request but not this script: it WAITS on the lock below while another pod finishes the same script, and the first
--- build of an index or column on a big table can take a while. Allow this script to wait; RESET at the end puts the
--- connection's own limits back before it goes into the pool.
-SET statement_timeout = '120s';
-SET lock_timeout = '120s';
-
-SELECT pg_advisory_lock(7301002);
+-- V1: the whole schema as it stood when migrations were introduced (it used to be schema.sql, run on every start).
+--
+-- THIS FILE IS IDEMPOTENT ON PURPOSE. Databases that already exist (the cluster's, every developer's) have no flyway_schema_history
+-- table; Flyway records them at version 0 (spring.flyway.baseline-on-migrate, baseline-version 0) and then runs this file once,
+-- which creates what is missing (an old database may lack a column or an index a later build added) and changes nothing else.
+-- A new database gets everything. After this file ran, it is NEVER edited: Flyway compares its checksum on every start and refuses to
+-- start if it changed (and MigrationsTest pins it). Every later change is a new file, V2__..., V3__..., written as plain DDL.
+--
+-- Flyway runs this file in one transaction and serialises instances with its own lock: two pods starting together on an empty
+-- database is safe (the old script needed a Postgres advisory lock for that). Every pooled connection starts with a short
+-- statement_timeout and lock_timeout (application.yml), which suits a customer request but not this script: the first build of an
+-- index or column on a big table can take a while. SET LOCAL raises the limits for THIS TRANSACTION only; they go back by
+-- themselves at commit, so nothing leaks into the pool (a plain SET would: MigrationsTest refuses it).
+SET LOCAL statement_timeout = '120s';
+SET LOCAL lock_timeout = '120s';
 
 -- ALTER TABLE ... ADD COLUMN IF NOT EXISTS and CREATE INDEX IF NOT EXISTS still take a table lock when the column or index
 -- ALREADY EXISTS: ACCESS EXCLUSIVE for the ALTER, SHARE for the index. So on every start they waited behind any transaction
 -- writing to that table (the 120 s retention purge, for one), and while they waited every later reader and writer queued
 -- behind them (measured 2026-12-21: all 13 statements timed out behind one open write). The two helpers below look in the
 -- catalog first, which takes no lock on the table, and run the DDL only when the object is missing. They live in pg_temp:
--- they belong to this connection only and leave nothing behind in the database. The body is single-quoted on purpose:
--- Spring's script runner splits statements on semicolons and does not understand $$ quoting.
+-- they belong to this connection only and leave nothing behind in the database. The body is single-quoted on purpose, so
+-- that every script splitter (Flyway's, and Spring's in MigrationsTest) reads the semicolons inside it the same way.
 CREATE OR REPLACE FUNCTION pg_temp.ensure_index(idx text, ddl text) RETURNS void LANGUAGE plpgsql AS '
 BEGIN
     IF to_regclass(idx) IS NULL THEN
@@ -123,8 +126,3 @@ SELECT pg_temp.ensure_index('conversations_created_idx', 'CREATE INDEX conversat
 SELECT pg_temp.ensure_index('messages_created_idx',      'CREATE INDEX messages_created_idx ON messages (created_at)');
 SELECT pg_temp.ensure_index('messages_conv_idx',         'CREATE INDEX messages_conv_idx ON messages (conv_id)');
 SELECT pg_temp.ensure_index('feedback_msg_idx',          'CREATE INDEX feedback_msg_idx ON feedback (msg_id)');
-
-SELECT pg_advisory_unlock(7301002);
-
-RESET statement_timeout;
-RESET lock_timeout;

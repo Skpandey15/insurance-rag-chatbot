@@ -43,17 +43,27 @@ spring:
         # Limits Postgres itself enforces, even when this process is stuck. A normal query takes milliseconds, so 5 s is generous;
         # a query that runs longer is cancelled and the caller gets a 503. lock_timeout ends a wait for a lock held by someone else.
         # Batch work (indexing, retention) raises statement_timeout for its own transaction only (MaintenanceTimeouts);
-        # schema.sql sets its own and resets them.
+        # the schema migration raises them for its own transaction only (SET LOCAL in db/migration/V1__baseline.sql).
         options: "-c statement_timeout=5000 -c lock_timeout=3000"
         connectTimeout: 3        # seconds to open a connection to the database
         socketTimeout: 130       # seconds of silence before the driver gives up on a connection: the backstop for a database host that
                                  # stops answering (statement_timeout cannot help then). Must stay above the longest limit Postgres
-                                 # is told to enforce (the 120 s of batch work and schema.sql), or the driver cuts those off first.
+                                 # is told to enforce (the 120 s of batch work and of a schema migration), or the driver cuts those off first.
                                  # Chat requests are bounded far sooner by the request deadline, which closes the socket itself.
         tcpKeepAlive: true
   sql:
     init:
-      mode: always          # runs schema.sql (idempotent) on every start
+      mode: never           # the schema comes from the Flyway migrations below, not from a script run on every start
+  flyway:                   # versioned schema migrations: src/main/resources/db/migration/V<n>__<what>.sql, applied in order, once
+    locations: classpath:db/migration
+    # A database that already has tables but no flyway_schema_history (every database before 2026-12-21) is recorded at version 0
+    # and then V1 runs on it. V1 is idempotent (creates only what is missing), so an up-to-date database is left as it was.
+    baseline-on-migrate: true
+    baseline-version: "0"
+    validate-on-migrate: true   # a migration that was edited after it ran (checksum) stops the start, on purpose
+    out-of-order: false
+    clean-disabled: true        # `flyway clean` drops everything; never from this application
+    lock-retry-count: 180       # a second pod waits (1 s a try) while the first migrates, instead of giving up after the default 50 s
   threads:
     virtual:
       enabled: true         # Java 21 virtual threads: cheap waiting on slow LLM calls
