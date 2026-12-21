@@ -1,0 +1,61 @@
+# Name redaction: what the model finds, what it wrongly flags, what it costs
+Machine: 15 CPUs visible to the JVM, Java 27, ONNX Runtime threads per text as stated.
+
+## 1. Are names removed? (synthetic names in 30 question templates, 300 samples per row, fixed seed)
+
+A name WORD counts as removed when it no longer appears in the redacted text. 'Whole name removed' = every word of that name is gone.
+
+| Written as | Whole name removed | Name words removed | Whole name removed WITHOUT the case rewrite | Example of what is left |
+|---|---|---|---|---|
+| 'John Smith' in a normal sentence | 299 / 300 (99.7 %) | 99.8 % | 299 / 300 (99.7 %) | `Please update the mailing address for [NAME] Nguyen on the home policy.` |
+| the whole message in lower case | 299 / 300 (99.7 %) | 99.8 % | 21 / 300 (7.0 %) | `can you check whether the policy of [NAME] martin covers hail damage?` |
+| the whole message in capitals | 298 / 300 (99.3 %) | 99.7 % | 29 / 300 (9.7 %) | `MY DAUGHTER [NAME] KIM JUST GOT HER LICENSE. WILL MY PREMIUM GO UP?` |
+| uncommon names ('Thandiwe Ndlovu') | 294 / 300 (98.0 %) | 98.5 % | 294 / 300 (98.0 %) | `Please send the claim status to Ifeoma Featherstonehaugh by email.` |
+| 'Smith, John' | 287 / 300 (95.7 %) | 97.7 % | 287 / 300 (95.7 %) | `Our agent [NAME], Sofia said the water damage would be covered.` |
+| 'John' alone | 299 / 300 (99.7 %) | 99.7 % | 299 / 300 (99.7 %) | `Please update the mailing address for Sofia on the home policy.` |
+| 'J. Smith' | 300 / 300 (100.0 %) | 100.0 % | 300 / 300 (100.0 %) | - |
+| 'Mr. Smith' / 'Mrs. Smith' | 300 / 300 (100.0 %) | 100.0 % | 300 / 300 (100.0 %) | - |
+
+## 2. Is anything wrongly replaced?
+
+- the 106 questions of the golden set (eval/golden.tsv): **0 of 106 (0.0 %)** had something replaced by [NAME].
+- the 30 hand-written questions with no person but with capitalised places, companies, car models and terms: **2 of 30 (6.7 %)** had something replaced by [NAME]. Examples (after redaction):
+  - `Is damage from Hurricane [NAME] covered under a Florida homeowners policy?`
+  - `Is [NAME] driving covered by my personal auto insurance?`
+
+The same questions typed in lower case or in capitals (the case rewrite makes the model look at every word as if it were a name candidate):
+
+- golden set, all lower case: **0 of 106 (0.0 %)** had something replaced by [NAME].
+- hand-written, all lower case: **1 of 30 (3.3 %)** had something replaced by [NAME]. Examples (after redaction):
+  - `is damage from hurricane [NAME] covered under a florida homeowners policy?`
+- golden set, ALL CAPITALS: **0 of 106 (0.0 %)** had something replaced by [NAME].
+- hand-written, ALL CAPITALS: **1 of 30 (3.3 %)** had something replaced by [NAME]. Examples (after redaction):
+  - `IS DAMAGE FROM HURRICANE [NAME] COVERED UNDER A FLORIDA HOMEOWNERS POLICY?`
+- (without the case rewrite) golden set, all lower case: **0 of 106 (0.0 %)** had something replaced by [NAME].
+- (without the case rewrite) hand-written, all lower case: **0 of 30 (0.0 %)** had something replaced by [NAME].
+
+## 3. What does it cost?
+
+Sequential calls over the golden questions (106 questions, 5 passes after a warm-up pass), one caller. CPU = this process's CPU time per call (all threads, including the native ones).
+
+| ONNX threads per text | median / p95 / p99 ms per question | CPU ms per question |
+|---|---|---|
+| 1 | 7.0 / 10.3 / 10.7 | 7.1 |
+| 2 | 4.0 / 5.7 / 5.9 | 8.1 |
+| 4 | 2.6 / 3.6 / 3.7 | 10.4 |
+
+Longer texts, 1 thread (a question is capped at 1,000 characters by `app.chat.max-question-chars`; a feedback comment is cut at 5,000 before redaction):
+
+| Text | median / p95 / p99 ms | CPU ms per text |
+|---|---|---|
+| 1,000 characters (sentences with names) | 108.4 / 109.2 / 120.3 | 108.8 |
+| 5,000 characters (sentences with names) | 538.0 / 542.8 / 550.2 | 538.5 |
+
+Several callers at once, 1 ONNX thread per text, golden questions in a loop for 6 seconds each:
+
+| Concurrent callers | questions per second | CPU ms per question | median ms per question |
+|---|---|---|---|
+| 1 | 140 | 7.2 | 7.0 |
+| 4 | 523 | 7.7 | 7.5 |
+| 8 | 904 | 8.8 | 8.6 |
+| 16 | 1446 | 10.0 | 10.6 |

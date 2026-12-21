@@ -1,0 +1,41 @@
+
+== run OFF: (defaults)
+PASS OFF: the app starts
+PASS OFF: the question is answered  [HTTP 200]
+PASS OFF: the e-mail is always redacted in the database  [Hi, my name is Priya Raghunathan and my husband Tomasz Kowalczyk drives too, email [EMAIL]. What does collision coverage pay for?]
+PASS OFF: names are NOT redacted (switch is off)  [Hi, my name is Priya Raghunathan and my husband Tomasz Kowalczyk drives too, email [EMAIL]. What does collision coverage pay for?]
+PASS OFF: the feedback comment is stored  [HTTP 200]
+PASS OFF: the phone number in the comment is always redacted  [Nadia Hussain on the phone said the opposite, call me on [PHONE]]
+PASS OFF: the name in the comment is NOT redacted (switch is off)  [Nadia Hussain on the phone said the opposite, call me on [PHONE]]
+PASS OFF: no name meters exist while the switch is off
+   golden eval: 89/106, unexpected failures 0
+PASS OFF: golden eval has 0 unexpected failures  [89/106]
+   chat/sync over the 106 golden questions, one after the other: median 18.2 ms, p95 22.0 ms
+   resident memory of the java process after the run: 868 MB
+
+== run ON: --app.redaction.names.enabled=true
+PASS ON: the app starts
+PASS ON: the question is answered  [HTTP 200]
+PASS ON: the e-mail is always redacted in the database  [Hi, my name is [NAME] and my husband [NAME] drives too, email [EMAIL]. What does collision coverage pay for?]
+PASS ON: both names are [NAME] in the database  [Hi, my name is [NAME] and my husband [NAME] drives too, email [EMAIL]. What does collision coverage pay for?]
+PASS ON: a name typed in lower case is redacted too  [my name is [NAME] and i want to know about hail damage]
+PASS ON: the feedback comment is stored  [HTTP 200]
+PASS ON: the phone number in the comment is always redacted  [[NAME] on the phone said the opposite, call me on [PHONE]]
+PASS ON: the name in the comment is redacted  [[NAME] on the phone said the opposite, call me on [PHONE]]
+PASS ON: the metrics count exactly the 4 names sent (2 + 1 lower case + 1 comment)  [found=4.0]
+PASS ON: the metrics show no model failure  [failures=0.0]
+PASS ON: the metrics have a timer for the name step
+   golden eval: 89/106, unexpected failures 0
+PASS ON: golden eval has 0 unexpected failures  [89/106]
+   chat/sync over the 106 golden questions, one after the other: median 25.2 ms, p95 31.4 ms
+   resident memory of the java process after the run: 904 MB
+PASS the golden eval gives the same pass count with names on and off  [off (89, 106), on (89, 106)]
+   resident memory 868 -> 904 MB (+35)
+
+   chat/sync median 18.2 -> 25.2 ms (+7.0), p95 22.0 -> 31.4 ms (+9.5)
+
+== run NO-MODEL: switch on, model folder missing
+PASS NO-MODEL: the app refuses to start (exit code is not 0)  [exit 1]
+PASS NO-MODEL: the log names the script to run
+
+24/24 checks passed

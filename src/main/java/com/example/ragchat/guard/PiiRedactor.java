@@ -1,16 +1,22 @@
 package com.example.ragchat.guard;
 
+import java.util.List;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Regex-based PII redaction applied BEFORE text reaches the LLM, the logs or the database
- * (design doc, section 7). Regexes catch the obvious formats; a production system would add an NER model.
+ * PII redaction applied BEFORE text reaches the LLM, the logs or the database (design doc, section 7). Patterns catch the formats;
+ * people's names are caught by a small neural model ({@link NameTagger}) when {@code app.redaction.names.enabled} is true (OFF by
+ * default, and off in the cluster: see eval/ner-2026-12-21/ for what it finds, what it misses and what it costs).
  *
  * <p>What it covers: SSNs, card numbers, e-mail addresses, policy and claim ids, US phone numbers, dates of birth (only when a
  * birth word such as "born" or "DOB" comes right before the date, so ordinary dates in questions are left alone) and US-style
- * street addresses and PO boxes. What it does NOT cover: people's names, which need an NER model (a new dependency or model
- * download), addresses outside the US street format, and a date of birth written without a birth word before it.
+ * street addresses and PO boxes. With the name model on it also replaces people's names by [NAME]. What it does NOT cover: people's names
+ * when the model is off (the default) and many when it is on (see the evaluation), addresses outside the US street format, and a date of
+ * birth written without a birth word before it.
  */
 @Component
 public class PiiRedactor {
@@ -57,6 +63,20 @@ public class PiiRedactor {
             + "(?:,\\s*[a-z][a-z .'-]*,\\s*[a-z]{2}\\s+\\d{5}(?:-\\d{4})?)?");
     private static final Pattern PO_BOX = Pattern.compile("(?i)\\bP\\.?\\s?O\\.?\\s+Box\\s+\\d+\\b");
 
+    private static final Logger log = LoggerFactory.getLogger(PiiRedactor.class);
+
+    private final NameTagger names;
+
+    /** Patterns only (names are not redacted). */
+    public PiiRedactor() {
+        this(NameTagger.NONE);
+    }
+
+    @Autowired
+    public PiiRedactor(NameTagger names) {
+        this.names = names;
+    }
+
     public String redact(String text) {
         if (text == null || text.isEmpty()) {
             return text;
@@ -69,6 +89,33 @@ public class PiiRedactor {
         t = DOB.matcher(t).replaceAll("$1[DOB]");
         t = STREET_ADDRESS.matcher(t).replaceAll("[ADDRESS]");
         t = PO_BOX.matcher(t).replaceAll("[ADDRESS]");
-        return t;
+        return names == NameTagger.NONE ? t : redactNames(t);
+    }
+
+    /** After the patterns, so an address or an e-mail is already a placeholder and the model sees fewer odd strings. */
+    private String redactNames(String text) {
+        try {
+            List<NameTagger.Span> valid = names.personSpans(text).stream()
+                    .filter(s -> s.start() >= 0 && s.end() <= text.length() && s.start() < s.end())   // anything else cannot be applied safely
+                    .sorted((a, b) -> Integer.compare(a.start(), b.start()))
+                    .toList();
+            List<int[]> merged = new java.util.ArrayList<>();      // overlapping spans become one, so no part of a name is left behind
+            for (NameTagger.Span s : valid) {
+                int[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
+                if (last != null && s.start() < last[1]) {
+                    last[1] = Math.max(last[1], s.end());
+                } else {
+                    merged.add(new int[] {s.start(), s.end()});
+                }
+            }
+            StringBuilder out = new StringBuilder(text);
+            for (int i = merged.size() - 1; i >= 0; i--) {         // from the end, so the earlier offsets stay valid
+                out.replace(merged.get(i)[0], merged.get(i)[1], "[NAME]");
+            }
+            return out.toString();
+        } catch (RuntimeException e) {                       // includes a null answer: the pattern-redacted text is still safer than failing the request
+            log.warn("The name recogniser failed; names were not redacted in this text: {}", e.toString());
+            return text;
+        }
     }
 }

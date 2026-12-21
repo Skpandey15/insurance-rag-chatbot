@@ -318,8 +318,11 @@ The purge runs hourly on every replica; a Postgres lock lets only one run at a t
 holds a long lock, and uses the database clock so replicas agree. `app.retention.message-days: 0` keeps everything. The 90 days is
 a **placeholder**: the real period is a decision for the insurer's legal and compliance people. Redaction catches SSNs, card
 numbers, emails, phone numbers, policy/claim numbers, dates of birth (only after a birth word such as "born" or "DOB") and
-US-style street addresses and PO boxes, by pattern. It does **not** catch people's names (that needs an NER model), addresses in other
-formats, or a date of birth with no birth word before it. Redaction takes time proportional to the text (a bug that made it quadratic, found 2026-12-21, is fixed and tested: `eval/redactor-cost-2026-12-21/NOTES.md`), and a feedback comment is cut at 5,000 characters before it is redacted.
+US-style street addresses and PO boxes, by pattern. People's names are caught only when `app.redaction.names.enabled=true`: a small model
+(`Xenova/bert-base-NER`, 109 MB, fetched by `scripts/fetch-ner-model.sh`) replaces them by `[NAME]`. **That switch is off by default and off in the
+cluster.** On invented names it removes 98-100 % of whole names (96 % for "Last, First"), costs about 7 ms of CPU per question and +7 ms per chat call, and
+wrongly replaced 0 of the 106 golden questions and 2 of 30 questions with places and brands (`Hurricane Ian`); nothing was measured on real text
+(`eval/ner-2026-12-21/NOTES.md`). It does **not** catch addresses in other formats, or a date of birth with no birth word before it. Redaction takes time proportional to the text (a bug that made it quadratic, found 2026-12-21, is fixed and tested: `eval/redactor-cost-2026-12-21/NOTES.md`), and a feedback comment is cut at 5,000 characters before it is redacted.
 
 A deletion request is handled by `DELETE /v1/admin/conversations/{id}` (operator, behind the admin token). It needs the
 conversation id. A person who was not signed in has no identity in the data, so "all conversations of this person" cannot be found;
@@ -598,7 +601,7 @@ established), and about the old value with 1000 ms. Both settings need the agree
    the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
    job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
    the real retention period (legal's decision); who may read the log (today: anyone with database access; there is no
-   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are not redacted (dates of birth after a birth word, and US street addresses, are; by pattern, not measured on real data); backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
+   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are redacted only with a switch that is off in the cluster (dates of birth after a birth word, and US street addresses, are always; by pattern, not measured on real data); backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
    real data.
 
 ### Phase 3: make the answers trustworthy
