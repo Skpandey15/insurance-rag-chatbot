@@ -191,9 +191,10 @@ the probes and the page stay open and admin keeps its own guard.
 
 | Setting (env) | Meaning |
 |---|---|
-| `app.auth.jwt.algorithm` | `HS256` (shared secret) or `RS256` (public key). Nothing else is accepted, and the token's header must name exactly this one |
+| `app.auth.jwt.algorithm` | `HS256` (shared secret) or `RS256` (public key or key set). Nothing else is accepted, and the token's header must name exactly this one |
 | `app.auth.jwt.hmac-secret` (`APP_AUTH_JWT_HMACSECRET`) | HS256 secret, at least 32 bytes. Put it in a Secret, not in git |
 | `app.auth.jwt.public-key` (`APP_AUTH_JWT_PUBLICKEY`) | RS256 public key (PEM or base64 DER), at least 2048 bits |
+| `app.auth.jwt.jwks-url` (`APP_AUTH_JWT_JWKSURL`) | RS256 only, **instead of** `public-key`: the identity provider's published key set (https; plain http only for localhost). The key is chosen by the token's `kid`; the set is cached (`jwks-cache-seconds`, 900) and re-read when a token names a key id it does not hold, never more often than `jwks-min-refresh-seconds` (30). Nothing is read at start-up |
 | `app.auth.jwt.issuer`, `audience` | Checked when set (set both in real use) |
 | `app.auth.jwt.clock-skew-seconds` (30), `max-token-chars` (4096) | |
 
@@ -204,12 +205,25 @@ identity, not by address; the database stores a hash of issuer and subject, not 
 removes everything stored for one caller. The page takes its token from an optional `window.RAG_CHAT_TOKEN_PROVIDER` (an async
 function that returns it); there is no sign-in screen.
 
-**What this is not.** It is a minimal verifier written for this project (JDK and Jackson only), checked against a list of known
-attacks (`eval/auth-2026-12-20/`, 43 live checks), not a vetted library. Before real customers rely on it,
-replace it with a maintained one such as Spring Security's resource server, which also reads an identity provider's key set.
-There is no key rotation, no revocation (a token is good until it expires), no real identity provider was involved, a bad-token
-flood is refused before the per-pod limiter counts it (the gateway limit still does), and the hash is guessable if `sub` is an
-email address. **The cluster runs with it off.**
+**How it is built (2026-12-21).** The cryptography and the key handling are done by a maintained library, Nimbus JOSE + JWT 10.11.1
+(one jar, no dependency of its own; its checksum was compared with Maven Central's): signature checking, choosing the key of a key set by
+`kid`, caching it and re-reading it when the provider rotates. In front of it the project keeps its own strict checks, because the
+library is more lenient than this service wants to be (duplicate keys in the JSON, a `crit` header, an algorithm other than the configured
+one, `exp` as a string, and so on); the original 27 verifier tests and the live attack checks of `eval/auth-2026-12-20/` were the
+acceptance suite for the change: the unit tests pass unchanged, and 39 of the 43 live checks were re-run on the new jar and all pass (the other 4 need an
+old build as a control and were not re-run; `verify_auth_run4_after_jwt_library.txt`). A token's own `jku`, `jwk`, `x5u` and `x5c` headers are never followed: the key set
+comes only from `jwks-url`, which is not read through redirects, is capped at 64 KB and has 2 s / 3 s timeouts.
+Rotation, checked on the real jar with tokens signed by `openssl` and a stand-in provider (`eval/jwt-2026-12-21/`, 14 of 14): a new key
+published next to the old one is accepted after one re-read, a retired key is refused once the cached set expires, an unknown key id costs
+at most one re-read per interval however many tokens carry it, and a provider outage keeps the last key set working (for up to an hour past
+the cache time) or, if nothing was ever cached, answers 503 with `Retry-After` instead of telling valid callers to sign in again.
+
+**What this is not.** **No real identity provider was involved** (Okta, Entra ID, Cognito, Keycloak): only keys generated for the tests
+and a stand-in server, so how a particular provider lays out or rotates its key set is unchecked, and only RS256 and HS256 are supported
+(no ES256, no `kid`-less tokens with a key set). There is no revocation (a token is good until it expires, and a key the provider
+withdraws stays trusted until the cached set expires, 15 minutes by default). A bad-token flood is refused before the per-pod limiter
+counts it (the gateway limit still does), and the hash is guessable if `sub` is an email address. With nothing cached and the provider
+down, each of the first few requests waits up to the read timeout, then refusals are immediate. **The cluster runs with it off.**
 
 One defect found on the way: the per-pod limiter was a servlet filter comparing the raw URI, so `/v1/%63hat/sync` and
 `/v1/chat;x=1/sync` reached the chat endpoint without being counted (shown live on the old build: 20 of 20 got through on those
@@ -448,7 +462,7 @@ The launch-blocking items here are put in order, with "done when" checks, in [Pa
 | LLM query rewriting for follow-ups | **Next.** The rule-based follow-up handling (`FollowUpQuery` + second look) fixed the failures found live, but it is a heuristic over 26 test cases. An LLM rewrite into a standalone question, with the rule as fallback, is the planned upgrade |
 | Redis session store | **Not needed for now.** Sessions can live in Postgres (`app.session-store=postgres`), which removes the single-instance limit with no new infrastructure. Redis would only matter for lower latency at high volume |
 | Blue/green index with an eval gate before promotion | v2. Today re-indexing replaces a document atomically, but there is no staged index |
-| Real authN/Z on admin endpoints, a vetted JWT library with key rotation, bot protection | Admin has only a shared-secret token. Customer authentication exists but is optional (off in the cluster) and hand-written (see Caller authentication). Rate limits exist per pod and at the gateway |
+| Real authN/Z on admin endpoints, an identity provider actually connected, bot protection | Admin has only a shared-secret token. Customer authentication exists but is optional (off in the cluster); it uses a maintained JWT library with key-set rotation, tested only against a stand-in provider (see Caller authentication). Rate limits exist per pod and at the gateway |
 | Semantic/response caching, cost budgets, tracing dashboards | v2 |
 | Real groundedness check | Today: "answer cites at least one valid source, or explicitly abstains". Not a claim-by-claim verification |
 | Filtered ANN caveat | At this size Postgres scans exactly. At scale, pgvector's HNSW + filters can return fewer than K rows (see pgvector iterative scans) |

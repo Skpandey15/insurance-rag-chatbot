@@ -1,0 +1,16 @@
+PASS J0 nothing was read from the provider when the app started  [reads=0]
+PASS J1 no token -> 401 with a challenge; garbage token -> 401  [401,401]
+PASS J2 a token signed (by openssl) with key-1 of the key set -> 200; the set was read once for 11 tokens  [status=200 reads=1]
+PASS J3 a token that names key-1 but is signed by another key -> 401
+PASS J4 tokens carrying their own jku / x5u / jwk (signed by the attacker) -> 401, and the attacker's server was never contacted  [401,401 attacker_hits=0]
+PASS J5 an expired token -> 401
+FAIL J6 the provider publishes key-2 next to key-1: a key-2 token is accepted (an unknown key id triggers a re-read) and key-1 still works  [200,429]
+PASS J7 key-1 is retired: after the cache time key-2 works and key-1 is refused  [key-2=200 key-1=401]
+PASS J8 30 tokens naming unknown key ids -> all 401, and at most 2 reads of the provider  [codes={401} reads=2]
+PASS J9 provider answering 500 and the cache time over: key-2 tokens still work (last key set kept)  [status=200]
+PASS J10 the log holds no token text and no ERROR line  [error_lines=0]
+PASS J11 fresh start with the provider down: a valid token gets 503 + Retry-After (not 401), in a few seconds  [status=503 retry_after=5 took=0.0s]
+PASS J12 the provider comes back: the same token is accepted without restarting the app  [status=200]
+PASS J13 no ERROR line in the second run's log  [0]
+
+13 of 14 checks passed

@@ -28,8 +28,15 @@ Phases
   4  startup refuses unsafe configuration: a mode typo, a short HMAC secret, a 1024-bit RSA key
 
 Usage: python3 -I verify_auth.py [--jar target/....jar] [--old-jar PATH]   (without --old-jar the control phases 0 and Z are skipped, and say so)
+
+Where the database comes from: by default the `rag-pg` Docker container (how it was first run, 2026-12-20). Set AUTH_DB_VIA=k3d to use the
+k3d cluster's Postgres instead (context k3d-platform ONLY, never the default context, which is real EKS), through a port-forward this script
+starts on 5433 and stops at exit, with the password read from the cluster secret into the child's environment (added 2026-12-21, when the
+container no longer existed). The scratch database `authtest` is created and dropped; the cluster's own `ragchat` database is not touched.
 """
-import argparse, base64, hashlib, hmac, http.client, json, os, subprocess, sys, tempfile, time
+import argparse, atexit, base64, hashlib, hmac, http.client, json, os, subprocess, sys, tempfile, time
+
+VIA_K3D = os.environ.get("AUTH_DB_VIA") == "k3d"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -45,7 +52,8 @@ def check(name, ok, detail=""):
 
 
 def psql(sql, db=DB):
-    r = subprocess.run(["docker", "exec", "rag-pg", "psql", "-U", "rag", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql],
+    cmd = (["kubectl", "--context", "k3d-platform", "-n", "rag-chatbot", "exec", "postgres-0", "--"] if VIA_K3D else ["docker", "exec", "rag-pg"])
+    r = subprocess.run(cmd + ["psql", "-U", "rag", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql],
                        capture_output=True, text=True, timeout=240)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip())
@@ -203,6 +211,14 @@ def main():
     ap.add_argument("--jar", default=os.path.join(ROOT, "target", "insurance-rag-chatbot-0.1.0-SNAPSHOT.jar"))
     ap.add_argument("--old-jar", default=None, help="a build from before caller authentication (commit 4c5d866 or earlier), for the control phases")
     a = ap.parse_args()
+    if VIA_K3D:
+        pw = base64.b64decode(subprocess.run(["kubectl", "--context", "k3d-platform", "-n", "rag-chatbot", "get", "secret", "rag-chatbot-secrets", "-o",
+                                              "jsonpath={.data.db-password}"], capture_output=True, text=True).stdout).decode()
+        os.environ["SPRING_DATASOURCE_PASSWORD"] = pw
+        forward = subprocess.Popen(["kubectl", "--context", "k3d-platform", "-n", "rag-chatbot", "port-forward", "pod/postgres-0", "5433:5432"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        atexit.register(forward.terminate)
+        time.sleep(3)
     work = tempfile.mkdtemp(prefix="authtest-")
     keys = os.path.join(work, "keys")
     os.makedirs(keys)
