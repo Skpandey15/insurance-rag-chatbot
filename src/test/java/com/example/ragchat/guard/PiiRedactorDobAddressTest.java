@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -33,6 +34,10 @@ class PiiRedactorDobAddressTest {
             "her birthday is Mar. 4th 1985",
             "DOB (03/04/1985)",
             "birthdate: 4.3.1985",
+            "my birthday is on March 4, 1985",
+            "my date of birth was on 03/04/1985",
+            "birthday falls on March 4, 1985",
+            "date of birth is the 4th of March 1985",
     })
     void aDateAfterABirthWordIsRedacted(String text) {
         String out = redactor.redact(text);
@@ -65,6 +70,20 @@ class PiiRedactorDobAddressTest {
                 .isEqualTo("I live at [ADDRESS]. Do I need flood coverage?");
         assertThat(redactor.redact("my date of birth is 03/04/1985, can I add a teen driver?"))
                 .isEqualTo("my date of birth is [DOB], can I add a teen driver?");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "I live at 12 Oak Street Apt #12, Austin, TX 78701. Is flood covered? | I live at [ADDRESS]. Is flood covered?",
+            "12 Oak Street, Unit #4 | [ADDRESS]",
+            "12 Oak Street Apt 4B | [ADDRESS]",
+            "12 Oak Street, Suite 100 | [ADDRESS]",
+            "12 Oak Street Unit B | [ADDRESS]",
+            "12 Oak Street, unit price rose | [ADDRESS], unit price rose",
+            "12 Oak Street, aptitude test | [ADDRESS], aptitude test",
+    })
+    void theUnitAfterAStreetIsRedactedWithItAndOrdinaryWordsAreNot(String text, String expected) {
+        assertThat(redactor.redact(text)).isEqualTo(expected);
     }
 
     @Test

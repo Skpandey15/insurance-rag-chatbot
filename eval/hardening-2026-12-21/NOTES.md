@@ -49,6 +49,31 @@ is not counted).
 names are still stored), addresses outside the US street format, a date of birth with no birth word before it ("03/04/1985 is
 when I was born"), and any recall measurement on real data. These are patterns checked on synthetic cases, not a measured recall.
 
+## 4. Found by review after the PR was open, and fixed
+
+The automatic Sourcery review of PR #15 flagged two recall gaps in the new redaction. I checked both against the compiled class
+before changing anything, and both were real:
+
+- `my birthday is on March 4, 1985` and `my date of birth was on 03/04/1985` were **not redacted**: the pattern accepted one
+  linking word ("is" / "was" / "on") between the birth word and the date, not two. Now up to three (is, was, on, falls, the), so
+  "birthday falls on ...", "date of birth is the 4th of March ..." are covered too.
+- `12 Oak Street Apt #12, Austin, TX 78701` left `Apt #12, Austin, TX 78701` in the stored text: the unit pattern did not allow
+  `#` after "Apt", so the optional unit and the city/state/ZIP after it were skipped. Now `Apt #12`, `Unit #4`, `Suite 100`,
+  `Apt 4B` and `Unit B` are all part of the address, and `unit price` / `aptitude` after a street are left alone.
+
+Tests added: 4 date forms and 7 unit forms (301 in total). **Mutation check:** with the previous two patterns put back, 8 of the 48
+tests in `PiiRedactorDobAddressTest` fail; with the fix all pass, and the corpus check (no line of the three question sets or
+the nine documents is changed) still passes.
+
+Other Sourcery findings, **not** fixed here (my reading, not tested):
+- *Older stored turns are not re-redacted when a conversation is continued, so a date of birth stored before this change can still
+  reach the model.* True by construction; applies only to rows written before the change, and this database holds synthetic test
+  data. Re-redacting restored history is a reasonable follow-up.
+- *Two overlapping requests for the same conversation can overwrite each other's turn in the Postgres session store.* Plausible and
+  **not caused by this PR** (the store has always done load, append, upsert); `CommitGate` was never meant to serialise
+  conversations. Not reproduced or measured.
+- The review lists 11 findings in all; I read the ones the bot summarised in its inline comments, not every one.
+
 ## 3. Redeployed to the k3d cluster and re-checked
 
 `scripts/deploy-k3d.sh` (tests skipped there; they had been run in the build image) put all three changes on the cluster.
@@ -65,4 +90,6 @@ when I was born"), and any recall measurement on real data. These are patterns c
 
 ## Totals
 
-Full suite: 288 tests, 0 failures (before these changes: 235), plus the 2 `ChatServiceCommitGateTest` tests run on their own = 290.
+Full suite: 301 tests, 0 failures (before these changes: 235). The first version of this branch had 290; the 11 added after review are
+described in section 4. The cluster redeploy in section 3 ran the 290-test version of the code; the 11-test fix below was
+tested but not redeployed.

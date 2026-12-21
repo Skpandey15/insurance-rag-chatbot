@@ -33,7 +33,7 @@ public class PiiRedactor {
             + "|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?" + MONTH + "\\.?,?\\s+\\d{4})";              // 4th of March 1985
     // A date is only treated as a birth date when a birth word leads into it ("born on", "DOB:", "date of birth is").
     private static final Pattern DOB = Pattern.compile("(?i)\\b((?:d\\.?o\\.?b\\.?|date\\s+of\\s+birth|birth\\s?date|birthday|born)"
-            + "(?:\\s+(?:is|was|on))?\\s*[:=(-]?\\s*)" + DATE + "\\b");
+            + "(?:\\s+(?:is|was|on|falls|the)){0,3}\\s*[:=(-]?\\s*)" + DATE + "\\b");   // "birthday is on", "date of birth was on the"
 
     // "123 Main Street", "4500 N. Oak Ave Apt 12", optionally followed by ", Springfield, IL 62704". The words between the number
     // and the street word must not be everyday words ("30 days after the Court order" is not an address).
@@ -45,7 +45,7 @@ public class PiiRedactor {
             + "terrace|ter|circle|cir|parkway|pkwy|highway|hwy|trail|trl|square|sq)";
     private static final Pattern STREET_ADDRESS = Pattern.compile("(?i)\\b\\d{1,6}[a-z]?\\s+(?:" + NOT_A_STREET_NAME
             + "[a-z0-9'.-]+\\s+){1,4}?" + STREET_WORD + "\\b\\.?"
-            + "(?:,?\\s*(?:apt|apartment|unit|suite|ste|#)\\.?\\s*[a-z0-9-]+)?"
+            + "(?:,?\\s*(?:(?:apt|apartment|unit|suite|ste)\\b\\.?\\s*#?|#)\\s*(?:[a-z0-9-]*\\d[a-z0-9-]*|[a-z]\\b))?"   // Apt 12, Apt #12, Unit B; not "unit price"
             + "(?:,\\s*[a-z][a-z .'-]*,\\s*[a-z]{2}\\s+\\d{5}(?:-\\d{4})?)?");
     private static final Pattern PO_BOX = Pattern.compile("(?i)\\bP\\.?\\s?O\\.?\\s+Box\\s+\\d+\\b");
 

@@ -390,7 +390,7 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (290 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+Run the unit tests with `./mvnw test` (301 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
 fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
 rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification, conversation ownership, readiness).
 
