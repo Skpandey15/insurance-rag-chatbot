@@ -1,0 +1,101 @@
+
+=== preflight
+dev database untouched; it has 70 chunks (the scratch database should end with the same)
+PASS  preflight: jar is the one just built
+
+=== A. fresh database, default settings: schema.sql + indexing under the new limits
+   ready after 33s
+PASS  A: a fresh database boots, runs schema.sql and indexes every document (same chunk count as the dev database)   [scratch=70 dev=70]
+PASS  A: no document failed to index (replaceDocument runs under SET LOCAL)
+PASS  A: a normal question is answered 200 with an answer   [0.08s]
+
+=== A. golden eval with the new limits (must match CI: 89/106, 0 unexpected)
+PASS  A: golden eval unchanged   [status=200; Passed             : 89/106; Unexpected failures: 0; 2s]
+
+=== A. batch work keeps the longer limit (a delete that takes 6 s, with statement_timeout at 5 s)
+PASS  A: control: the same slow delete under a plain 5 s limit IS cancelled   [5.0s; ERROR:  canceling statement due to statement timeout
+CONTEXT:  SQL statement "SELECT pg_sl]
+PASS  A: erasing a conversation (RetentionService, SET LOCAL) survives the 6 s statement   [status=200 6.2s rows left=0]
+PASS  A: the retention purge survives a 6 s statement   [status=200 7.2s]
+
+=== S1. default settings (lock_timeout 3 s, statement_timeout 5 s), table locked, 12 concurrent requests
+   statuses=[503] elapsed min/median/max = 3.0/3.0/6.0s
+PASS  S1: every one of 12 concurrent requests answered 503   [statuses=[503] elapsed min/median/max = 3.0/3.0/6.0s]
+PASS  S1: every 503 carries Retry-After: 5
+PASS  S1: all answered between 2.5s and 20s   [statuses=[503] elapsed min/median/max = 3.0/3.0/6.0s]
+   SSE events: [('error', 3.04)]
+PASS  S1: the stream ends with an error event, not a hang   [[('error', 3.04)]]
+PASS  S1: nothing left waiting on the server side (Postgres ended the waits itself)   [idle/Client:ClientRead=10]
+   after release: statuses=[200] elapsed min/median/max = 0.6/1.5/1.9s
+PASS  S1: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)   [statuses=[200] elapsed min/median/max = 0.6/1.5/1.9s]
+
+=== S7. does `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS` queue for an exclusive lock even when the column exists?
+   rc=1 after 3.0s: ERROR:  canceling statement due to lock timeout
+   FINDING: YES, it waits for an exclusive lock (rolling updates on a busy database are exposed)
+
+=== S2. only statement_timeout=2000 (no lock timeout, no deadline effect inside 45 s)
+   statuses=[503] elapsed min/median/max = 2.1/2.2/4.2s
+PASS  S2: every one of 12 concurrent requests answered 503   [statuses=[503] elapsed min/median/max = 2.1/2.2/4.2s]
+PASS  S2: every 503 carries Retry-After: 5
+PASS  S2: all answered between 1.5s and 20s   [statuses=[503] elapsed min/median/max = 2.1/2.2/4.2s]
+   SSE events: [('error', 2.17)]
+PASS  S2: the stream ends with an error event, not a hang   [[('error', 2.17)]]
+PASS  S2: nothing left waiting on the server side   [idle/Client:ClientRead=10]
+   after release: statuses=[200] elapsed min/median/max = 0.5/0.6/0.8s
+PASS  S2: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)   [statuses=[200] elapsed min/median/max = 0.5/0.6/0.8s]
+
+=== S0. CONTROL: no database limits, no socket timeout, no deadline (what the service did before)
+   statuses=[None] elapsed min/median/max = 25.0/25.0/25.0s
+PASS  S0 control: with the protections off, requests hang (no answer within 25 s)   [statuses=[None] elapsed min/median/max = 25.0/25.0/25.0s]
+   after release: statuses=[200] elapsed min/median/max = 0.0/0.0/0.0s
+PASS  S0 control: after the lock is released 4 concurrent requests all succeed (the pool is not wedged)   [statuses=[200] elapsed min/median/max = 0.0/0.0/0.0s]
+
+=== S3. deadline only (4 s), database limits and socket timeout off
+PASS  S3: a normal request is still answered under a 4 s deadline   [0.34s]
+   statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s
+PASS  S3: every one of 12 concurrent requests answered 503   [statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s]
+PASS  S3: every 503 carries Retry-After: 5
+PASS  S3: all answered between 2.5s and 20s   [statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s]
+   SSE events: [('error', 4.01)]
+PASS  S3: the stream ends with an error event, not a hang   [[('error', 4.01)]]
+PASS  S3: at least one request was ended by the deadline itself (about 4 s)   [statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s]
+   server-side queries still waiting after the callers were answered: 11  (active/Lock:relation=11  idle/Client:ClientRead=10)
+   INFO (a finding, not a requirement): the deadline frees the CALLER; server-side queries still waiting = 11
+   after release: statuses=[200] elapsed min/median/max = 0.1/0.1/0.1s
+PASS  S3: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)   [statuses=[200] elapsed min/median/max = 0.1/0.1/0.1s]
+PASS  S3: once the lock is released the abandoned queries are gone   [idle/Client:ClientRead=10]
+
+=== summary
+PASS  preflight: jar is the one just built
+PASS  A: a fresh database boots, runs schema.sql and indexes every document (same chunk count as the dev database)
+PASS  A: no document failed to index (replaceDocument runs under SET LOCAL)
+PASS  A: a normal question is answered 200 with an answer
+PASS  A: golden eval unchanged
+PASS  A: control: the same slow delete under a plain 5 s limit IS cancelled
+PASS  A: erasing a conversation (RetentionService, SET LOCAL) survives the 6 s statement
+PASS  A: the retention purge survives a 6 s statement
+PASS  S1: every one of 12 concurrent requests answered 503
+PASS  S1: every 503 carries Retry-After: 5
+PASS  S1: all answered between 2.5s and 20s
+PASS  S1: the stream ends with an error event, not a hang
+PASS  S1: nothing left waiting on the server side (Postgres ended the waits itself)
+PASS  S1: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)
+PASS  S2: every one of 12 concurrent requests answered 503
+PASS  S2: every 503 carries Retry-After: 5
+PASS  S2: all answered between 1.5s and 20s
+PASS  S2: the stream ends with an error event, not a hang
+PASS  S2: nothing left waiting on the server side
+PASS  S2: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)
+PASS  S0 control: with the protections off, requests hang (no answer within 25 s)
+PASS  S0 control: after the lock is released 4 concurrent requests all succeed (the pool is not wedged)
+PASS  S3: a normal request is still answered under a 4 s deadline
+PASS  S3: every one of 12 concurrent requests answered 503
+PASS  S3: every 503 carries Retry-After: 5
+PASS  S3: all answered between 2.5s and 20s
+PASS  S3: the stream ends with an error event, not a hang
+PASS  S3: at least one request was ended by the deadline itself (about 4 s)
+PASS  S3: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)
+PASS  S3: once the lock is released the abandoned queries are gone
+
+30 passed, 0 failed
+exit=0

@@ -70,6 +70,42 @@ class ResilienceTest {
     }
 
     @Test
+    void aCallCancelledByTheRequestDeadlineIsNotCountedAgainstTheBreaker() {
+        // RequestDeadline interrupts the worker; the failure that surfaces from the call must not trip the breaker.
+        LlmClient interrupted = new LlmClient() {
+            public LlmResult generate(LlmRequest r, java.util.function.Consumer<String> t) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("socket closed");
+            }
+            public String name() { return "interrupted"; }
+        };
+        CircuitBreaker breaker = new CircuitBreaker(1, Duration.ofSeconds(30), Clock.systemUTC());   // one failure would open it
+        ResilientLlmClient client = new ResilientLlmClient(interrupted, new ExtractiveLlmClient(), breaker);
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> client.generate(request(), t -> {}))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            Thread.interrupted();   // do not leak the flag into other tests
+        }
+        assertThat(breaker.allowRequest()).as("an interrupt is not a Claude failure").isTrue();
+    }
+
+    @Test
+    void aFailureCausedByAnInterruptIsAlsoNotCountedEvenIfTheFlagWasCleared() {
+        LlmClient interrupted = new LlmClient() {
+            public LlmResult generate(LlmRequest r, java.util.function.Consumer<String> t) {
+                throw new IllegalStateException("call failed", new java.io.InterruptedIOException("closed by interrupt"));
+            }
+            public String name() { return "interrupted"; }
+        };
+        CircuitBreaker breaker = new CircuitBreaker(1, Duration.ofSeconds(30), Clock.systemUTC());
+        ResilientLlmClient client = new ResilientLlmClient(interrupted, new ExtractiveLlmClient(), breaker);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> client.generate(request(), t -> {}))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(breaker.allowRequest()).isTrue();
+    }
+
+    @Test
     void doesNotCallThePrimaryWhileTheBreakerIsOpen() {
         AtomicInteger calls = new AtomicInteger();
         LlmClient failing = new LlmClient() {

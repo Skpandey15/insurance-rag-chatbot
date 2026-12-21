@@ -1,0 +1,27 @@
+
+=== preflight
+dev database untouched; it has 70 chunks (the scratch database should end with the same)
+PASS  preflight: jar is the one just built
+
+=== A. fresh database, default settings: schema.sql + indexing under the new limits
+   ready after 6s
+PASS  A: a fresh database boots, runs schema.sql and indexes every document (same chunk count as the dev database)   [scratch=70 dev=70]
+PASS  A: no document failed to index (replaceDocument runs under SET LOCAL)
+PASS  A: a normal question is answered 200 with an answer   [0.05s]
+
+=== A. golden eval with the new limits (must match CI: 89/106, 0 unexpected)
+PASS  A: golden eval unchanged   [status=200; Passed             : 89/106; Unexpected failures: 0; 1s]
+
+=== A2. a 65 s batch statement (socketTimeout=60 (control, the setting in PR 13))
+FAIL  A2: erasing a conversation survives a 65 s statement (socketTimeout=60 (control, the setting in PR 13))   [status=500 60.0s rows left=2 body={"timestamp":"2026-12-21T06:33:31.307Z","status":500,"error":"Internal Server Er]
+
+=== summary
+PASS  preflight: jar is the one just built
+PASS  A: a fresh database boots, runs schema.sql and indexes every document (same chunk count as the dev database)
+PASS  A: no document failed to index (replaceDocument runs under SET LOCAL)
+PASS  A: a normal question is answered 200 with an answer
+PASS  A: golden eval unchanged
+FAIL  A2: erasing a conversation survives a 65 s statement (socketTimeout=60 (control, the setting in PR 13))
+
+5 passed, 1 failed
+exit=1

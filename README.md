@@ -222,8 +222,33 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | `conversationId` is not a UUID the server issued | 400 | |
 | The service already holds too many live conversations (new ones only) | 503 + `Retry-After: 30` | `max-sessions` (10,000) |
 | Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s) |
+| A database statement runs longer than the limit, or waits for a lock someone else holds | 503 + `Retry-After: 5` | Postgres itself enforces `statement_timeout` (5 s) and `lock_timeout` (3 s), set for every pooled connection in `spring.datasource.hikari.data-source-properties.options` |
+| The database host goes silent (no error, no answer) | 503 once the driver gives up | `socketTimeout` (130 s, above the 120 s batch limit), `connectTimeout` (3 s): the backstop when the server cannot enforce anything |
+| A chat request is still running after its deadline (slow database, slow Claude call, anything without a limit of its own) | `POST /v1/chat/sync`: 503 + `Retry-After: 5`. `POST /v1/chat` (stream): an `error` event, because the status line is already 200 | `app.timeouts.request-deadline-seconds` (45; must exceed `app.llm.timeout-seconds`, 30; 0 = off) |
 | More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
 | The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (2,000,000 input + output tokens per instance) |
+
+**How the timeouts fit together (2026-12-21).** Four limits, shortest first: a lock wait ends after 3 s, a statement after 5 s (both
+enforced by Postgres, so they hold even when this process is stuck), the whole chat request after 45 s (enforced here: the work runs
+on its own virtual thread, the caller gets its 503 at the deadline, and the worker is interrupted, which closes the socket it is
+blocked on), and a silent database after 130 s (the driver's backstop; it must stay above the 120 s batch limit, or the driver would cut batch work off first). Batch work is exempt from the 5 s limit: re-indexing a document
+and the retention purge raise it to 120 s for their own transaction only (`SET LOCAL`, `MaintenanceTimeouts`), and `schema.sql` raises
+its own and resets it before the connection goes back into the pool. A cancelled request also stops between steps (`ChatService`
+checks for the interrupt before retrieval, before the Claude call and before saving the turn), so it does not pay for a Claude
+call or save half a turn nobody will read.
+**What is proven (2026-12-21):** 235 unit tests, and runs against a real Postgres (`eval/db-timeouts-2026-12-21/`, 30 of 30
+checks on the final build, plus a 65 s batch statement that survives the 130 s driver limit and was killed by the 60 s one it replaced): with a table lock held and 12 requests arriving, the default settings answered every one with 503 + `Retry-After: 5` after
+about 3 s, a statement timeout alone after about 2 s, and the deadline alone (database limits off) after 4 s, and the pool was
+usable again as soon as the lock was released; with every limit off the same requests hung (no answer in 25 s). The golden eval
+is unchanged (89/106, 0 unexpected), a fresh database boots and indexes all documents, and erase/retention still finish a 6 s
+statement. **The live run also found a bug the unit tests had missed:** Spring 7 does not map the lock-timeout SQLSTATE (55P03),
+so the first run answered with 500; it is now handled as 503 and covered by a test that goes through a real `JdbcTemplate`.
+**Not proven / not done:** the k3d cluster still runs the previous build; the 39 s stall of the load test was not re-measured on a
+saturated VM; everything ran on JDK 27 locally (CI uses 21) and in search mode, not with real Claude calls. **Known weaknesses:** the
+deadline frees the caller, not the server (abandoned queries keep waiting in Postgres until its own limits end them, so keep the
+database limits on); and `schema.sql`'s `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` waits for an exclusive lock on every start even
+when the column exists, which is a risk for rolling updates on a busy database (a migration tool would remove it; not done).
+`idle_in_transaction_session_timeout` is deliberately not set: Spring does not translate its SQLSTATE (25P03), so it would surface as a 500.
 
 ### What is stored, and for how long
 
@@ -459,7 +484,9 @@ with no status line is still open.
     setting) and no full GC. Absolute numbers on the 4-CPU VM will be lower. (3) **With the VM busy, requests hang instead of failing.** The VM
     that runs Postgres was also running four k3d clusters, 4.4 to 5.5 busy cores of 4 every time I sampled it over about an hour, and the app's database round trip read up to 486 ms; at 4 workers
     four requests took 39 s each and nothing timed out. Only getting a pooled connection has a timeout (3 s); a query that is slow
-    has none, and no request has a deadline. A statement timeout and a per-request deadline that answers 503 are the fix; not done.
+    has none, and no request has a deadline. A statement timeout and a per-request deadline that answers 503 are the fix: **implemented
+    and checked against a real Postgres 2026-12-21** (see "Limits and error responses"; a held table lock now gives 503 in 2 to 4 s
+    instead of a hang). The 39 s stall itself has not been re-measured, because that needs the quiet machine described below.
     **Not measured:** the overload levels (64 to 256 workers) and the SSE comparison never ran validly because of that VM,
     so "overload shows up as 429s, not crashes" is still unproven; Claude mode; autoscaling. To get the real curve, stop the other
     clusters and run `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).

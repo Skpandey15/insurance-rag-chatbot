@@ -1,0 +1,397 @@
+{
+  "checks": [
+    {
+      "check": "preflight: jar is the one just built",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "A: a fresh database boots, runs schema.sql and indexes every document (same chunk count as the dev database)",
+      "pass": true,
+      "detail": "scratch=70 dev=70"
+    },
+    {
+      "check": "A: no document failed to index (replaceDocument runs under SET LOCAL)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "A: a normal question is answered 200 with an answer",
+      "pass": true,
+      "detail": "0.07s"
+    },
+    {
+      "check": "A: golden eval unchanged",
+      "pass": true,
+      "detail": "status=200; Passed             : 89/106; Unexpected failures: 0; 1s"
+    },
+    {
+      "check": "A: control: the same slow delete under a plain 5 s limit IS cancelled",
+      "pass": true,
+      "detail": "5.1s; ERROR:  canceling statement due to statement timeout\nCONTEXT:  SQL statement \"SELECT pg_sl"
+    },
+    {
+      "check": "A: erasing a conversation (RetentionService, SET LOCAL) survives the 6 s statement",
+      "pass": true,
+      "detail": "status=200 6.0s rows left=0"
+    },
+    {
+      "check": "A: the retention purge survives a 6 s statement",
+      "pass": true,
+      "detail": "status=200 6.0s"
+    },
+    {
+      "check": "S1: every one of 12 concurrent requests answered 503",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 3.0/3.0/6.0s"
+    },
+    {
+      "check": "S1: every 503 carries Retry-After: 5",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "S1: all answered between 2.5s and 20s",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 3.0/3.0/6.0s"
+    },
+    {
+      "check": "S1: the stream ends with an error event, not a hang",
+      "pass": true,
+      "detail": "[('error', 3.04)]"
+    },
+    {
+      "check": "S1: nothing left waiting on the server side (Postgres ended the waits itself)",
+      "pass": true,
+      "detail": "idle/Client:ClientRead=10"
+    },
+    {
+      "check": "S1: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)",
+      "pass": true,
+      "detail": "statuses=[200] elapsed min/median/max = 2.1/2.4/3.1s"
+    },
+    {
+      "check": "S2: every one of 12 concurrent requests answered 503",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 2.1/2.1/4.1s"
+    },
+    {
+      "check": "S2: every 503 carries Retry-After: 5",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "S2: all answered between 1.5s and 20s",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 2.1/2.1/4.1s"
+    },
+    {
+      "check": "S2: the stream ends with an error event, not a hang",
+      "pass": true,
+      "detail": "[('error', 2.04)]"
+    },
+    {
+      "check": "S2: nothing left waiting on the server side",
+      "pass": true,
+      "detail": "idle/Client:ClientRead=10"
+    },
+    {
+      "check": "S2: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)",
+      "pass": true,
+      "detail": "statuses=[200] elapsed min/median/max = 0.5/0.5/0.5s"
+    },
+    {
+      "check": "S0 control: with the protections off, requests hang (no answer within 25 s)",
+      "pass": true,
+      "detail": "statuses=[None] elapsed min/median/max = 25.0/25.0/25.0s"
+    },
+    {
+      "check": "S0 control: after the lock is released 4 concurrent requests all succeed (the pool is not wedged)",
+      "pass": true,
+      "detail": "statuses=[200] elapsed min/median/max = 0.0/0.0/0.0s"
+    },
+    {
+      "check": "S3: a normal request is still answered under a 4 s deadline",
+      "pass": true,
+      "detail": "0.06s"
+    },
+    {
+      "check": "S3: every one of 12 concurrent requests answered 503",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s"
+    },
+    {
+      "check": "S3: every 503 carries Retry-After: 5",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "S3: all answered between 2.5s and 20s",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s"
+    },
+    {
+      "check": "S3: the stream ends with an error event, not a hang",
+      "pass": true,
+      "detail": "[('error', 4.01)]"
+    },
+    {
+      "check": "S3: at least one request was ended by the deadline itself (about 4 s)",
+      "pass": true,
+      "detail": "statuses=[503] elapsed min/median/max = 3.0/4.0/4.0s"
+    },
+    {
+      "check": "S3: after the lock is released 12 concurrent requests all succeed (the pool is not wedged)",
+      "pass": true,
+      "detail": "statuses=[200] elapsed min/median/max = 0.0/0.0/0.0s"
+    },
+    {
+      "check": "S3: once the lock is released the abandoned queries are gone",
+      "pass": true,
+      "detail": "idle/Client:ClientRead=10"
+    }
+  ],
+  "detail": {
+    "A_stats": "{\"activeDocuments\":9,\"activeChunks\":70,\"llm\":\"search-mode (no LLM)\"}",
+    "A_eval_tail": "  0.33  -      Can you explain what a catastrophe bond is?\nT19   NO_ANSWER NO_ANSWER  ok     -     0.28  0.20  -      What is the difference between term and whole life?\nT20   NO_ANSWER NO_ANSWER  ok     -     0.36  0.33  -4.2   How many people file claims each year?\n\nPassed             : 89/106 (84%)\nRetrieval hit@5     : 56/57 (98%)   MRR 0.939\nUnexpected failures: 0   (known gaps, tracked: 17)\n",
+    "S1_sync": [
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        6.03,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        6.03,
+        "5"
+      ]
+    ],
+    "S1_backends_during": "idle/Client:ClientRead=10",
+    "S1_sse": [
+      [
+        "error",
+        3.04
+      ]
+    ],
+    "S1_waiting_after_release": 0,
+    "S7": [
+      1,
+      "ERROR:  canceling statement due to lock timeout",
+      2.3
+    ],
+    "S2_sync": [
+      [
+        503,
+        4.13,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        4.13,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ],
+      [
+        503,
+        2.12,
+        "5"
+      ]
+    ],
+    "S2_backends_during": "idle/Client:ClientRead=10",
+    "S2_sse": [
+      [
+        "error",
+        2.04
+      ]
+    ],
+    "S2_waiting_after_release": 0,
+    "S0": [
+      [
+        null,
+        25.0,
+        "timeout: timed out"
+      ],
+      [
+        null,
+        25.0,
+        "timeout: timed out"
+      ],
+      [
+        null,
+        25.0,
+        "timeout: timed out"
+      ],
+      [
+        null,
+        25.0,
+        "timeout: timed out"
+      ]
+    ],
+    "S0_waiting_after_release": 0,
+    "S3_sync": [
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        3.02,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ],
+      [
+        503,
+        4.01,
+        "5"
+      ]
+    ],
+    "S3_backends_during": "active/Lock:relation=10  idle/Client:ClientRead=2",
+    "S3_sse": [
+      [
+        "error",
+        4.01
+      ]
+    ],
+    "S3_waiting_while_locked": 11,
+    "S3_waiting_after_release": 0
+  }
+}

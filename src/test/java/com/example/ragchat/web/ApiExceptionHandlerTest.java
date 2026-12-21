@@ -2,9 +2,11 @@ package com.example.ragchat.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.ragchat.chat.RequestCancelledException;
 import com.example.ragchat.chat.SessionLimitException;
 import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
@@ -22,6 +24,23 @@ class ApiExceptionHandlerTest {
             assertThat(r.getStatusCode().value()).isEqualTo(503);
             assertThat(r.getHeaders().getFirst("Retry-After")).isEqualTo("5");
             assertThat(r.getBody().get("error")).contains("temporarily unavailable");
+        }
+    }
+
+    @Test
+    void aLockWaitThatTimedOutIsA503TooNotA500() {
+        var r = handler.databaseUnavailable(new CannotAcquireLockException("canceling statement due to lock timeout"));
+        assertThat(r.getStatusCode().value()).isEqualTo(503);
+        assertThat(r.getHeaders().getFirst("Retry-After")).isEqualTo("5");
+    }
+
+    @Test
+    void aRequestPastItsDeadlineIsA503WithRetryAfterAndNoInternals() {
+        for (RuntimeException e : java.util.List.of(new RequestDeadlineException(45_000), new RequestCancelledException())) {
+            var r = handler.tooSlow(e);
+            assertThat(r.getStatusCode().value()).isEqualTo(503);
+            assertThat(r.getHeaders().getFirst("Retry-After")).isEqualTo("5");
+            assertThat(r.getBody().get("error")).contains("taking too long").doesNotContain("45000").doesNotContain("deadline");
         }
     }
 
