@@ -3,6 +3,7 @@ package com.example.ragchat.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.example.ragchat.chat.ChatMetrics;
 import com.example.ragchat.chat.ChatService;
 import com.example.ragchat.config.AppProperties;
 import com.example.ragchat.config.RetentionProperties;
@@ -36,6 +37,7 @@ class TimeoutWiringTest {
                 .withUserConfiguration(Props.class)
                 .withBean(AppProperties.class, () -> appWithLlmTimeout(30))
                 .withBean(ChatService.class, () -> mock(ChatService.class))
+                .withBean(ChatMetrics.class, ChatMetrics::noop)
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
                 .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
                 .withUserConfiguration(RequestDeadline.class, ChatController.class, RetentionService.class);

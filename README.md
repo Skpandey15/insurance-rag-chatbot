@@ -512,6 +512,14 @@ with no status line is still open.
     the answer / abstain / hand-off / refuse mix, the degraded rate (Claude failed), circuit-breaker state, tokens and cost per
     answer, and the thumbs-down rate. Alert on breaker open, degraded rate and spend against budget. *Done when:* a dashboard
     shows all of these during a load test and each alert has fired in a drill.
+    **Status:** Partly (2026-12-21): the metrics half is done, the rest is not. `GET /v1/admin/metrics` (Prometheus text, behind the admin
+    token, not routed by the ingress; no actuator endpoint exists) serves the answer mix, latency histograms, time to first token, the degraded
+    rate, tokens by model, the thumbs-down rate, the admission gate and unstored turns, the Claude breaker and token budget, plus Spring Boot's JVM and
+    connection-pool meters. Checked: 367 unit tests, 19 mutations all caught, and a live run of the real jar, 16 of 16 (a burst of 16 on one slot:
+    the server's refused and admitted counters equal what the callers saw). **Not done:** tracing (no collector to receive it), the dashboard and
+    the alerts (they need Prometheus and Grafana in the cluster), a counter for requests stopped at their deadline (so the latency timer is
+    optimistic when deadlines are hit), a scraper that can send the admin token, and a live look at the Claude meters (never run: no
+    credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds

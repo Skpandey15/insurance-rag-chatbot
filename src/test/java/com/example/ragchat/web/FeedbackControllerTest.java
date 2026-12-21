@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
 class FeedbackControllerTest {
 
     /** Records what would have been written to the database. */
-    private static final class RecordingRepository extends ConversationRepository {
+    private static class RecordingRepository extends ConversationRepository {
         final List<String> comments = new ArrayList<>();
         java.util.Optional<OwnerRef> ownerOfMessage = java.util.Optional.empty();
 
@@ -32,7 +32,14 @@ class FeedbackControllerTest {
     }
 
     private final RecordingRepository repository = new RecordingRepository();
-    private final FeedbackController controller = new FeedbackController(repository, new PiiRedactor());
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    private final FeedbackController controller =
+            new FeedbackController(repository, new PiiRedactor(), new com.example.ragchat.chat.ChatMetrics(registry));
+
+    private double rated(String rating) {
+        var c = registry.find("rag.feedback").tag("rating", rating).counter();
+        return c == null ? 0 : c.count();
+    }
 
     private String stored(String comment) {
         var response = controller.feedback(new FeedbackController.FeedbackRequest("m1", -1, comment), null);
@@ -113,7 +120,7 @@ class FeedbackControllerTest {
                 return super.redact(text);
             }
         };
-        var c = new FeedbackController(repository, spy);
+        var c = new FeedbackController(repository, spy, new com.example.ragchat.chat.ChatMetrics(registry));
 
         var res = c.feedback(new FeedbackController.FeedbackRequest("m1", -1, "born" + " ".repeat(3_000_000) + "x"), null);
 
@@ -129,5 +136,31 @@ class FeedbackControllerTest {
         String address = "1 Main St, Austin, TX 78701 ";
         String saved = stored(address.repeat(5_000 / address.length() + 50));
         assertThat(saved).hasSize(500).doesNotContain("Main").doesNotContain("78701").contains("[ADDRESS]");
+    }
+
+    @Test
+    void storedRatingsAreCountedUpAndDown() {
+        controller.feedback(new FeedbackController.FeedbackRequest("m1", 1, null), null);
+        controller.feedback(new FeedbackController.FeedbackRequest("m2", -1, "wrong"), null);
+        controller.feedback(new FeedbackController.FeedbackRequest("m3", -1, null), null);
+        assertThat(rated("up")).isEqualTo(1);
+        assertThat(rated("down")).isEqualTo(2);
+    }
+
+    @Test
+    void aRefusedOrFailedRatingIsNotCounted() {
+        controller.feedback(new FeedbackController.FeedbackRequest("m1", 5, null), null);      // bad rating: 400
+        controller.feedback(new FeedbackController.FeedbackRequest(null, 1, null), null);      // no message id: 400
+        var failing = new RecordingRepository() {
+            @Override
+            public void saveFeedback(String msgId, int rating, String comment) {
+                throw new org.springframework.dao.DataIntegrityViolationException("no such message");
+            }
+        };
+        var res = new FeedbackController(failing, new PiiRedactor(), new com.example.ragchat.chat.ChatMetrics(registry))
+                .feedback(new FeedbackController.FeedbackRequest("gone", 1, null), null);
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(rated("up")).isZero();
+        assertThat(rated("down")).isZero();
     }
 }

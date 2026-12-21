@@ -24,6 +24,11 @@ public class DailyTokenBudget {
         this.day = LocalDate.now(clock);
     }
 
+    /** The budget in tokens per UTC day; 0 means unlimited. */
+    public long limit() {
+        return Math.max(0, limit);
+    }
+
     public synchronized boolean hasRoom() {
         rollOver();
         return limit <= 0 || used < limit;

@@ -1,6 +1,7 @@
 package com.example.ragchat.web;
 
 import com.example.ragchat.auth.AuthInterceptor;
+import com.example.ragchat.chat.ChatMetrics;
 import com.example.ragchat.chat.ChatRequest;
 import com.example.ragchat.chat.ChatResult;
 import com.example.ragchat.chat.ChatService;
@@ -10,6 +11,7 @@ import com.example.ragchat.chat.SessionLimitException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -31,10 +33,12 @@ public class ChatController {
 
     private final ChatService chatService;
     private final RequestDeadline deadline;
+    private final ChatMetrics metrics;
 
-    public ChatController(ChatService chatService, RequestDeadline deadline) {
+    public ChatController(ChatService chatService, RequestDeadline deadline, ChatMetrics metrics) {
         this.chatService = chatService;
         this.deadline = deadline;
+        this.metrics = metrics;
     }
 
     /**
@@ -46,9 +50,16 @@ public class ChatController {
     public SseEmitter chat(@RequestBody ChatRequest request,
             @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner) {
         SseEmitter emitter = new SseEmitter(120_000L);
+        long arrived = System.nanoTime();
+        AtomicBoolean firstTokenSent = new AtomicBoolean();
         deadline.runAsync(() -> {
             try {
-                ChatResult result = chatService.chat(request, owner, token -> send(emitter, "token", Map.of("t", token)));
+                ChatResult result = chatService.chat(request, owner, token -> {
+                    if (firstTokenSent.compareAndSet(false, true)) {
+                        metrics.firstToken(System.nanoTime() - arrived);
+                    }
+                    send(emitter, "token", Map.of("t", token));
+                });
                 send(emitter, "final", result);
                 emitter.complete();
             } catch (IllegalArgumentException e) {
