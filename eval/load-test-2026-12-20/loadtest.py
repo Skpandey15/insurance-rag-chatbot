@@ -23,6 +23,11 @@ What it does NOT measure (the README says so too)
   * An open-loop arrival process (users who keep arriving whatever the latency). Closed loop slows the senders down as the
     server slows, so it hides some of the queueing a real traffic spike causes.
 
+Added 2026-12-22 (all additive, the load itself is unchanged): the output splits 200 / 429 (refused on purpose by the admission
+limit) / other failures, samples /v1/admin/stats twice a second for the PEAK of the connection pool and of the admission gate,
+counts answers whose turn was not stored, and prints the gate's state after the run (a leaked slot would show as inFlight > 0).
+LOADTEST_APP_ARGS adds arguments to the jar's command line, e.g. "--app.limits.chat-queue-wait-millis=1000".
+
 Usage:  python3 -I eval/load-test-2026-12-20/loadtest.py [--secs 30] [--levels 1,2,4,8,16,32,64,128,256] [--sse-levels 8,32]
 Needs: Docker with the `rag-pg` container (or LOADTEST_K3D_CONTEXT plus a port-forward to postgres-0 on 5433), the built jar in target/, models/ in the project folder, port 18765 free.
 """
@@ -133,6 +138,34 @@ class Sampler(threading.Thread):
             self.stop_flag.wait(0.5)
 
 
+class StatsSampler(threading.Thread):
+    """Added 2026-12-22. Polls the operator endpoint /v1/admin/stats twice a second and keeps the PEAK of the connection pool and
+    of the admission gate, so 'the pool is big enough' is a measurement and not an argument. One request at a time, so it adds
+    about two cheap queries a second."""
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app, self.stop_flag = app, threading.Event()
+        self.peak = {"pool_active": 0, "pool_waiting": 0, "admission_in_flight": 0, "admission_waiting": 0}
+        self.polls = self.failed_polls = 0
+        self.first = self.last = None
+
+    def run(self):
+        while not self.stop_flag.is_set():
+            st = self.app.get_json("/v1/admin/stats")
+            self.polls += 1
+            if st is None:
+                self.failed_polls += 1
+            else:
+                pool, adm = st.get("dbPool", {}), st.get("admission", {})
+                self.peak["pool_active"] = max(self.peak["pool_active"], pool.get("active", 0))
+                self.peak["pool_waiting"] = max(self.peak["pool_waiting"], pool.get("waitingForAConnection", 0))
+                self.peak["admission_in_flight"] = max(self.peak["admission_in_flight"], adm.get("inFlight", 0))
+                self.peak["admission_waiting"] = max(self.peak["admission_waiting"], adm.get("waiting", 0))
+                self.first = self.first or st
+                self.last = st
+            self.stop_flag.wait(0.5)
+
+
 class Client:
     def __init__(self):
         self.conn = None
@@ -187,7 +220,8 @@ def worker(sse, stop_at, qs, seed, out):
         if status == 0:
             time.sleep(0.05)      # refused or timed out: do not spin
         dm = re.search(r'"decision"\s*:\s*"(\w+)"', text)
-        out.append((status, ms, ttfb, dm.group(1) if dm else None))
+        sm = re.search(r'"stored"\s*:\s*(true|false)', text)      # added 2026-12-22: the answer says whether its turn was stored
+        out.append((status, ms, ttfb, dm.group(1) if dm else None, sm.group(1) if sm else None))
         left -= 1
         if status == 200:
             m = re.search(r'"conversationId"\s*:\s*"([^"]+)"', text)
@@ -211,6 +245,8 @@ def run_level(app, label, sse, n, secs, qs, seed0, quiet_first=True):
     stop_at = time.time() + secs
     samp = Sampler(app.pid)
     samp.start()
+    stats = StatsSampler(app)
+    stats.start()
     cpu0, _ = cputime(app.pid)
     vm0 = vm_cpu()
     t0 = time.perf_counter()
@@ -223,6 +259,7 @@ def run_level(app, label, sse, n, secs, qs, seed0, quiet_first=True):
     cpu1, _ = cputime(app.pid)
     vm_during = (vm_cpu() - vm0) / wall
     samp.stop_flag.set()
+    stats.stop_flag.set()
     if app.proc.poll() is not None:
         raise RuntimeError("the application died during the %s N=%d level (exit code %s): see %s" % (label, n, app.proc.returncode, app.logpath))
     allr = [r for o in outs for r in o]
@@ -236,10 +273,18 @@ def run_level(app, label, sse, n, secs, qs, seed0, quiet_first=True):
         if r[0] == 200:
             decisions[r[3]] = decisions.get(r[3], 0) + 1
     mean_all = sum(r[1] for r in allr) / max(1, len(allr)) / 1000.0
+    shed = codes.get(429, 0)                                   # refused on purpose by the admission limit (2026-12-22)
+    failed = sum(n for c, n in codes.items() if c not in (200, 429))   # everything else: a real failure
+    not_stored = sum(1 for r in allr if r[0] == 200 and r[4] == "false")
+    adm0, adm1 = (stats.first or {}).get("admission", {}), (stats.last or {}).get("admission", {})
     row = {
         "level": label, "workers": n, "seconds": round(wall, 1), "requests": len(allr),
         "req_per_s": round(len(allr) / wall, 1), "ok_per_s": round(len(ok) / wall, 1),
         "ok_pct": round(100.0 * len(ok) / max(1, len(allr)), 1),
+        "shed_429": shed, "shed_pct": round(100.0 * shed / max(1, len(allr)), 1),
+        "failed_other": failed, "failed_pct": round(100.0 * failed / max(1, len(allr)), 1), "answered_not_stored": not_stored,
+        "peaks_sampled": stats.peak, "stats_polls": stats.polls, "stats_polls_failed": stats.failed_polls,
+        "admission_in_flight_at_end": adm1.get("inFlight"),
         "p50_ms": round(pct(ok, 50)), "p95_ms": round(pct(ok, 95)), "p99_ms": round(pct(ok, 99)), "max_ms": round(ok[-1]) if ok else None,
         "ttfb_p50_ms": round(pct(ttfbs, 50)) if ttfbs else None,
         "jvm_cores": round((cpu1 - cpu0) / wall, 2) if cpu0 is not None and cpu1 is not None else None,
@@ -250,11 +295,14 @@ def run_level(app, label, sse, n, secs, qs, seed0, quiet_first=True):
         "calm_start": was_calm, "vm_cores_idle_before": vm_idle, "db_probe_ms_before": probe, "vm_cores_during": round(vm_during, 2),
         "load_avg_1m": round(os.getloadavg()[0], 1),
     }
-    print(f"{label:>10} N={n:<4} {row['req_per_s']:>6} req/s  ok={row['ok_pct']:>5}%  p50={row['p50_ms']:>5} p95={row['p95_ms']:>5} "
+    print(f"{label:>10} N={n:<4} {row['req_per_s']:>6} req/s  200={row['ok_pct']:>5}% 429={row['shed_pct']:>5}% other={row['failed_pct']:>4}%  p50={row['p50_ms']:>5} p95={row['p95_ms']:>5} "
           f"p99={row['p99_ms']:>5} max={row['max_ms']} ms  jvm={row['jvm_cores']} cores  rss={row['peak_rss_mb']} MB  "
           f"N/(X*R)={row['littles_law']}  {row['statuses']} {row['decisions']}", flush=True)
     print(f"{'':>10}   environment: {'calm start' if was_calm else 'NOISY START'}  vm idle={vm_idle} cores, db probe={probe} ms, "
           f"vm during={row['vm_cores_during']} cores, mac load={row['load_avg_1m']}", flush=True)
+    print(f"{'':>10}   peaks (sampled twice a second): pool active={stats.peak['pool_active']} waiting={stats.peak['pool_waiting']}  "
+          f"admission in flight={stats.peak['admission_in_flight']} queued={stats.peak['admission_waiting']}  "
+          f"answered but not stored={not_stored}", flush=True)
     return row
 
 
@@ -266,7 +314,8 @@ class App:
         self.proc = subprocess.Popen(
             ["java", "-Xmx921m", "-XX:ActiveProcessorCount=4", "--enable-native-access=ALL-UNNAMED", f"-Xlog:gc:file={self.gclog}",
              "-jar", JAR, f"--server.port={PORT}", f"--spring.datasource.url=jdbc:postgresql://127.0.0.1:5433/{DB}",
-             "--app.llm.provider=extractive", "--app.session-store=postgres", "--app.limits.max-sessions=10000000"],
+             "--app.llm.provider=extractive", "--app.session-store=postgres", "--app.limits.max-sessions=10000000"]
+            + os.environ.get("LOADTEST_APP_ARGS", "").split(),   # added 2026-12-22: e.g. "--app.limits.chat-queue-wait-millis=1000"
             cwd=ROOT, stdout=open(self.logpath, "w"), stderr=subprocess.STDOUT, env=env)
         self.pid = self.proc.pid
 
@@ -280,6 +329,17 @@ class App:
             return r.status
         except Exception:
             return 0
+
+    def get_json(self, path, timeout=10):
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
+            c.request("GET", path)
+            r = c.getresponse()
+            body = r.read()
+            c.close()
+            return json.loads(body) if r.status == 200 else None
+        except Exception:
+            return None
 
     def wait_ready(self, seconds=300):
         t0 = time.time()
@@ -387,6 +447,9 @@ def main():
         result["recovery"] = {"readyz": ready, "ok_of_20": len(lat), "p50_ms": round(pct(lat, 50)),
                               "baseline_p50_ms_at_1_worker": base["p50_ms"] if base else None}
         print("recovery:", json.dumps(result["recovery"]), flush=True)
+        after = app.get_json("/v1/admin/stats")
+        result["admin_stats_after"] = after
+        print("admin stats after the run (a slot that never came back would show as inFlight > 0):", json.dumps(after), flush=True)
         conns = psql("select coalesce(string_agg(state || '=' || n, ', '), 'none') from "
                      "(select coalesce(state,'?') state, count(*) n from pg_stat_activity where datname='" + DB + "' group by 1) s")
         result["db_connections_after"] = conns

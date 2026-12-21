@@ -1,0 +1,28 @@
+--- A. saturation: limit 1, no waiting (so a second request in flight is refused at once)
+PASS  12 callers against 1 slot: some answered, some refused, nothing else   9 x 200, 471 x 429, 0 other
+PASS  every 429 carries Retry-After: 2 (the configured value)
+PASS  the 429 body says the service is busy and the question was not processed, and does not blame the database   The service is busy answering other questions right now. Your question was not processed and nothing was saved; please try again in a moment.
+PASS  a 429 is a JSON response
+PASS  a refused request is refused fast (it did none of the work an answer does)   median refused 1.8 ms, median answered 21.4 ms (the answered ones queue for the CPU)
+PASS  the chat page, /healthz, /readyz and /v1/admin/stats answered 200 every time while the chat was saturated   16 probe calls, 0 not 200
+PASS  no slot leaked: nothing in flight afterwards, counters add up   {"limit": 1, "waitMillis": 0, "inFlight": 0, "waiting": 0, "admitted": 29, "shed429": 471}
+PASS  after the burst the service answers normally again
+PASS  no ERROR line in the application log during A   0 lines
+   shedding report line(s) in the log:
+     2026-12-21T17:38:27.753+05:30  WARN 20755 --- [insurance-rag-chatbot] [mcat-handler-45] com.example.ragchat.web.ChatAdmission    : Chat is at its limit (1 of 1 answers in progress): 1 request was answered 429 since the last report (1 since the start). Each waited up to 0 ms for a slot.
+--- B. a turn that cannot be stored (database triggers make the write fail, reads keep working)
+PASS  baseline: stored
+PASS  session save fails: still HTTP 200 with the answer   status 200
+PASS  ... and the response says stored=false
+PASS  same on the streaming endpoint: the final event has stored=false   status 200
+PASS  the operator's counter counted both   turnsNotStored=2
+PASS  conversation-log write fails: still HTTP 200, stored=false   status 200
+PASS  the counter is at +3
+PASS  cause removed: stored=true again
+PASS  the counter did not move
+PASS  the application log has an ERROR line for each unstored turn (3), with the cause   3 lines
+     2026-12-21T17:38:31.849+05:30 ERROR 20784 --- [insurance-rag-chatbot] [         chat-6] com.example.ragchat.chat.ChatService     : Turn NOT stored: could not save the conversation state of <uuid> (a follow-up may lose its context): org.springframework.jdbc.UncategorizedSQLException: PreparedStatementCallback; uncategorized SQLEx
+     2026-12-21T17:38:31.874+05:30 ERROR 20784 --- [insurance-rag-chatbot] [         chat-7] com.example.ragchat.chat.ChatService     : Turn NOT stored: could not save the conversation state of <uuid> (a follow-up may lose its context): org.springframework.jdbc.UncategorizedSQLException: PreparedStatementCallback; uncategorized SQLEx
+     2026-12-21T17:38:32.013+05:30 ERROR 20784 --- [insurance-rag-chatbot] [         chat-8] com.example.ragchat.chat.ChatService     : Turn NOT stored: could not write the conversation log for message <uuid> of <uuid> (feedback on it cannot be recorded): org.springframework.jdbc.UncategorizedSQLException: PreparedStatementCallback; 
+
+19 of 19 checks passed

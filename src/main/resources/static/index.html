@@ -86,6 +86,7 @@ function renderFinal(meta, r) {
   if (r.degraded) meta.append(badge('search mode: showing source passages', true));
   if (r.handoff) meta.append(badge('a licensed representative can help with this', true));
   if (!r.grounded) meta.append(badge('could not verify against sources', true));
+  if (r.stored === false) meta.append(badge('this answer could not be saved: if your next question refers to it, please repeat the details', true));
   meta.append(badge(r.latencyMs + ' ms'));
   if (r.citations && r.citations.length) {
     const ul = document.createElement('ul'); ul.className = 'sources';
@@ -96,17 +97,27 @@ function renderFinal(meta, r) {
     }
     meta.appendChild(ul);
   }
-  const fb = document.createElement('div'); fb.className = 'fb';
-  for (const [label, rating] of [['\u{1F44D}', 1], ['\u{1F44E}', -1]]) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
-    b.onclick = async () => {
-      await fetch('/v1/feedback', { method: 'POST', headers: await authHeaders(),
-        body: JSON.stringify({ messageId: r.messageId, rating }) });
-      fb.textContent = 'Thanks for the feedback.';
-    };
-    fb.appendChild(b);
+  // An answer that was not stored has no message row, so the server would refuse feedback on it: do not offer the buttons.
+  if (r.stored !== false) {
+    const fb = document.createElement('div'); fb.className = 'fb';
+    const note = document.createElement('span');
+    for (const [label, rating] of [['\u{1F44D}', 1], ['\u{1F44E}', -1]]) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.onclick = async () => {
+        try {
+          const resp = await fetch('/v1/feedback', { method: 'POST', headers: await authHeaders(),
+            body: JSON.stringify({ messageId: r.messageId, rating }) });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);   // thank the customer only when the server stored it
+          fb.textContent = 'Thanks for the feedback.';
+        } catch (e) {
+          note.textContent = ' Could not save your feedback, please try again.';
+        }
+      };
+      fb.appendChild(b);
+    }
+    fb.appendChild(note);
+    meta.appendChild(fb);
   }
-  meta.appendChild(fb);
   logEl.scrollTop = logEl.scrollHeight;   // keep sources + feedback buttons in view
 }
 

@@ -1,0 +1,14 @@
+PASS stored answer: feedback box with two buttons
+PASS stored answer, server OK: says thanks
+PASS server answered 400: no thanks
+PASS server answered 400: tells the customer it was not saved
+PASS server answered 400: the buttons are still there
+PASS network error: the click handler does not throw
+PASS network error: no thanks, failure shown
+PASS retry after a failure that works: thanks, failure text gone
+PASS stored:false: no feedback box
+PASS stored:false: no buttons
+PASS stored:false: the "could not be saved" badge is shown
+PASS no stored field: buttons shown, no warning
+
+all passed

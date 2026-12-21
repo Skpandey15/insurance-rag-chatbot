@@ -75,3 +75,9 @@ ended (the tool wrote them) and 10 idle connections.
 - Anything about an arrival process that does not slow down when the server does (closed loop hides some of that queueing).
 - That the two defects are fixed. They are recorded here; a fix (admission limit in front of the pool that answers `429` with
   `Retry-After` before any work is done, and a store that does not silently drop a turn) is a separate change.
+
+## Update, 2026-12-22
+
+Both defects are fixed (an admission limit that answers 429 with `Retry-After` before any work, an explicit pool of 16, and unstored
+turns that are flagged, logged at ERROR and counted) and this same test was run again: see `eval/load-test-2026-12-22/NOTES.md`.
+At 256 workers the 361 failures became 0 and 86.8 % of the requests were refused with 429.

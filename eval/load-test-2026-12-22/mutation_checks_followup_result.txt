@@ -1,0 +1,26 @@
+BASELINE (unmodified): run 29, failed 0, errors 0
+N01 negative limit accepted | the check is removed: -1 starts the application with the gate silently off | CAUGHT | run 29, failed 2, errors 0
+      fails: AdmissionConfigTest.aNegativeAdmissionLimitStopsTheApplicationFromStartingAndNamesTheSetting
+      fails: AdmissionConfigTest.anyNegativeValueIsRefusedWhereverTheRecordIsBuiltNotOnlyWhenBoundFromAFile
+N02 zero refused too | 0 loses its documented meaning (no limit) | CAUGHT | run 29, failed 0, errors 1
+      fails: AdmissionConfigTest.zeroKeepsItsDocumentedMeaningNoLimitAndStartsNormally
+N03 message no longer names the setting | the error does not say which setting to fix | CAUGHT | run 29, failed 2, errors 0
+      fails: AdmissionConfigTest.aNegativeAdmissionLimitStopsTheApplicationFromStartingAndNamesTheSetting
+      fails: AdmissionConfigTest.anyNegativeValueIsRefusedWhereverTheRecordIsBuiltNotOnlyWhenBoundFromAFile
+N04 built-in default back to 250 | a deployment that does not set the value gets 250 ms, not what application.yml says | CAUGHT | run 29, failed 1, errors 0
+      fails: AdmissionConfigTest.theDefaultsUsedWhenNothingIsConfiguredAreTheSameSafeValues
+N05 shipped wait back to 250 | the owner's choice is reverted | CAUGHT | run 29, failed 2, errors 0
+      fails: AdmissionConfigTest.theDefaultsUsedWhenNothingIsConfiguredAreTheSameSafeValues
+      fails: AdmissionConfigTest.theWaitTheOwnerChoseIsTheWaitThatShips
+N06 wait raised past the pool timeout | a wait longer than a pool wait would have been | CAUGHT | run 29, failed 3, errors 0
+      fails: AdmissionConfigTest.theAdmissionLimitIsOnAndTheWaitIsShortAndRetryAfterIsAtLeastASecond
+      fails: AdmissionConfigTest.theDefaultsUsedWhenNothingIsConfiguredAreTheSameSafeValues
+      fails: AdmissionConfigTest.theWaitTheOwnerChoseIsTheWaitThatShips
+N07 feedback offered on unstored answers | the buttons are shown on an answer that has no message row | CAUGHT | run 29, failed 1, errors 0
+      fails: ChatPageFeedbackTest.feedbackButtonsAreOnlyBuiltForAnAnswerThatWasStored
+N08 thanks without checking the response | a refused feedback call is still thanked | CAUGHT | run 29, failed 1, errors 0
+      fails: ChatPageFeedbackTest.theCustomerIsThankedOnlyAfterTheServerSaidOk
+N09 failure not shown | a failed feedback call is silent | CAUGHT | run 29, failed 1, errors 0
+      fails: ChatPageFeedbackTest.aFailedFeedbackCallIsReportedToTheCustomer
+restored, the mutated files equal the committed ones: True
+survived: none

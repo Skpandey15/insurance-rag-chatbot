@@ -9,9 +9,12 @@ import com.example.ragchat.ingest.IngestionService;
 import com.example.ragchat.store.ChunkRepository;
 import com.example.ragchat.store.RetentionJob;
 import com.example.ragchat.store.RetentionService;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,10 +41,15 @@ public class AdminController {
     private final RetentionService retention;
     private final SessionStore sessions;
     private final AuthProperties auth;
+    private final ChatAdmission admission;
+    private final DataSource dataSource;
 
     public AdminController(IngestionService ingestion, ChunkRepository chunks, EvalService eval, ChatService chat,
-                           RetentionJob retentionJob, RetentionService retention, SessionStore sessions, AuthProperties auth) {
+                           RetentionJob retentionJob, RetentionService retention, SessionStore sessions, AuthProperties auth,
+                           ChatAdmission admission, DataSource dataSource) {
         this.auth = auth;
+        this.admission = admission;
+        this.dataSource = dataSource;
         this.ingestion = ingestion;
         this.chunks = chunks;
         this.eval = eval;
@@ -116,6 +124,24 @@ public class AdminController {
     public Map<String, Object> stats() {
         Map<String, Object> out = new LinkedHashMap<>(chunks.stats());
         out.put("llm", chat.llmName());
+        out.put("admission", admission.snapshot());
+        out.put("dbPool", poolSnapshot(dataSource));
+        out.put("turnsNotStored", chat.turnsNotStored());
+        return out;
+    }
+
+    /** The connection pool right now: used to check that the pool is big enough for the admission limit (see application.yml). */
+    static Map<String, Object> poolSnapshot(DataSource ds) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (ds instanceof HikariDataSource h) {
+            out.put("maximumPoolSize", h.getMaximumPoolSize());
+            HikariPoolMXBean pool = h.getHikariPoolMXBean();   // null until the pool has started
+            if (pool != null) {
+                out.put("active", pool.getActiveConnections());
+                out.put("idle", pool.getIdleConnections());
+                out.put("waitingForAConnection", pool.getThreadsAwaitingConnection());
+            }
+        }
         return out;
     }
 

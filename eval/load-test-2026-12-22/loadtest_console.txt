@@ -1,0 +1,48 @@
+questions: 57 answerable golden-set questions; level length 30 s
+machine: {"cpu": "Apple M5 Pro", "logical_cpus": 15, "memory_gb": 24, "os": "macOS-27.2.1-arm64-arm-64bit", "java": "openjdk version \"27\" 2026-09-15", "load_avg_before": [3.68, 3.88, 4.38]}
+ready after 4 s (includes indexing the documents)
+chunks in the index: 70
+   warm-up N=4     137.3 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=   31 p95=   47 p99=   60 max=67 ms  jvm=10.2 cores  rss=827 MB  N/(X*R)=1.0  {200: 1374} {'ANSWER': 1184, 'NO_ANSWER': 190}
+             environment: calm start  vm idle=0.17 cores, db probe=3 ms, vm during=1.47 cores, mac load=5.0
+             peaks (sampled twice a second): pool active=4 waiting=0  admission in flight=4 queued=0  answered but not stored=0
+      sync N=1      54.8 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=   20 p95=   29 p99=   38 max=72 ms  jvm=4.26 cores  rss=813 MB  N/(X*R)=1.0  {200: 1644} {'ANSWER': 1446, 'NO_ANSWER': 198}
+             environment: calm start  vm idle=0.19 cores, db probe=2 ms, vm during=0.61 cores, mac load=6.4
+             peaks (sampled twice a second): pool active=1 waiting=0  admission in flight=1 queued=0  answered but not stored=0
+      sync N=2      86.5 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=   24 p95=   37 p99=   49 max=60 ms  jvm=6.92 cores  rss=752 MB  N/(X*R)=1.0  {200: 2595} {'ANSWER': 2229, 'NO_ANSWER': 366}
+             environment: calm start  vm idle=0.14 cores, db probe=3 ms, vm during=1.08 cores, mac load=8.0
+             peaks (sampled twice a second): pool active=2 waiting=0  admission in flight=2 queued=0  answered but not stored=0
+      sync N=4     128.5 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=   32 p95=   52 p99=   69 max=127 ms  jvm=10.09 cores  rss=697 MB  N/(X*R)=1.0  {200: 3854} {'ANSWER': 3363, 'NO_ANSWER': 491}
+             environment: calm start  vm idle=0.16 cores, db probe=3 ms, vm during=1.52 cores, mac load=11.2
+             peaks (sampled twice a second): pool active=4 waiting=0  admission in flight=4 queued=0  answered but not stored=0
+      sync N=8     136.9 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=   56 p95=   97 p99=  120 max=175 ms  jvm=11.17 cores  rss=593 MB  N/(X*R)=1.0  {200: 4109} {'ANSWER': 3554, 'NO_ANSWER': 555}
+             environment: calm start  vm idle=0.17 cores, db probe=2 ms, vm during=1.42 cores, mac load=12.3
+             peaks (sampled twice a second): pool active=7 waiting=0  admission in flight=8 queued=0  answered but not stored=0
+      sync N=16    136.7 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=  115 p95=  165 p99=  188 max=244 ms  jvm=11.18 cores  rss=530 MB  N/(X*R)=1.0  {200: 4111} {'ANSWER': 3602, 'NO_ANSWER': 509}
+             environment: calm start  vm idle=0.17 cores, db probe=2 ms, vm during=1.44 cores, mac load=13.9
+             peaks (sampled twice a second): pool active=7 waiting=0  admission in flight=8 queued=8  answered but not stored=0
+      sync N=32    129.5 req/s  200= 99.3% 429=  0.7% other= 0.0%  p50=  246 p95=  313 p99=  339 max=406 ms  jvm=11.19 cores  rss=519 MB  N/(X*R)=1.0  {200: 3880, 429: 28} {'ANSWER': 3357, 'NO_ANSWER': 523}
+             environment: calm start  vm idle=0.17 cores, db probe=2 ms, vm during=1.44 cores, mac load=15.1
+             peaks (sampled twice a second): pool active=8 waiting=0  admission in flight=8 queued=24  answered but not stored=0
+      sync N=64    227.3 req/s  200= 56.2% 429= 43.8% other= 0.0%  p50=  299 p95=  348 p99=  368 max=423 ms  jvm=10.75 cores  rss=509 MB  N/(X*R)=1.0  {200: 3868, 429: 3012} {'ANSWER': 3382, 'NO_ANSWER': 486}
+             environment: calm start  vm idle=0.15 cores, db probe=2 ms, vm during=1.62 cores, mac load=15.9
+             peaks (sampled twice a second): pool active=8 waiting=0  admission in flight=8 queued=56  answered but not stored=0
+      sync N=128   474.4 req/s  200= 27.0% 429= 73.0% other= 0.0%  p50=  303 p95=  348 p99=  369 max=433 ms  jvm=10.63 cores  rss=488 MB  N/(X*R)=0.99  {200: 3880, 429: 10475} {'ANSWER': 3402, 'NO_ANSWER': 478}
+             environment: calm start  vm idle=0.2 cores, db probe=2 ms, vm during=1.71 cores, mac load=17.1
+             peaks (sampled twice a second): pool active=8 waiting=0  admission in flight=8 queued=120  answered but not stored=0
+      sync N=256   964.9 req/s  200= 13.2% 429= 86.8% other= 0.0%  p50=  306 p95=  353 p99=  377 max=449 ms  jvm=10.56 cores  rss=493 MB  N/(X*R)=0.99  {200: 3840, 429: 25351} {'ANSWER': 3364, 'NO_ANSWER': 476}
+             environment: calm start  vm idle=0.16 cores, db probe=2 ms, vm during=1.68 cores, mac load=18.3
+             peaks (sampled twice a second): pool active=8 waiting=0  admission in flight=8 queued=248  answered but not stored=0
+       sse N=8     115.8 req/s  200=100.0% 429=  0.0% other= 0.0%  p50=   67 p95=  115 p99=  137 max=184 ms  jvm=11.0 cores  rss=525 MB  N/(X*R)=1.0  {200: 3477} {'ANSWER': 2995, 'NO_ANSWER': 482}
+             environment: calm start  vm idle=0.15 cores, db probe=2 ms, vm during=1.48 cores, mac load=18.1
+             peaks (sampled twice a second): pool active=7 waiting=0  admission in flight=8 queued=0  answered but not stored=0
+       sse N=32    120.7 req/s  200= 98.3% 429=  1.7% other= 0.0%  p50=  265 p95=  326 p99=  355 max=437 ms  jvm=10.96 cores  rss=519 MB  N/(X*R)=1.0  {200: 3586, 429: 62} {'ANSWER': 3096, 'NO_ANSWER': 490}
+             environment: calm start  vm idle=0.16 cores, db probe=2 ms, vm during=1.46 cores, mac load=17.3
+             peaks (sampled twice a second): pool active=8 waiting=0  admission in flight=8 queued=24  answered but not stored=0
+--- recovery check, 5 s after the heaviest level
+recovery: {"readyz": 200, "ok_of_20": 20, "p50_ms": 14, "baseline_p50_ms_at_1_worker": 20}
+admin stats after the run (a slot that never came back would show as inFlight > 0): {"activeDocuments": 9, "activeChunks": 70, "llm": "search-mode (no LLM)", "admission": {"limit": 8, "waitMillis": 250, "inFlight": 0, "waiting": 0, "admitted": 40298, "shed429": 38928}, "dbPool": {"maximumPoolSize": 16, "active": 0, "idle": 16, "waitingForAConnection": 0}, "turnsNotStored": 0}
+database connections after the run: active=1, idle=16 | messages, conversations, sessions: 80596|19937|19937
+GC: {"pauses": 118, "full_gcs": 0, "total_pause_ms": 223, "max_pause_ms": 7}
+log lines with ERROR/Exception: 0
+results written to eval/load-test-2026-12-22/results.json | app log: /var/folders/6x/jq0wvzr96m5b6dgbps8s02nr0000gn/T/loadtest-akgw5rma/app.log
+loadtest exit=0
