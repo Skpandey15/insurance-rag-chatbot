@@ -116,19 +116,22 @@ jobs:
       - name: Build the image
         run: docker build -t rag-chatbot:ci .
       # Vulnerability scan of the image we just built (OS packages and the Java libraries inside the jar).
-      # REPORT ONLY for now: continue-on-error, and fail-build is off. The threshold (severity-cutoff) is recorded so the gate can be
-      # switched on once the first findings have been read and the real ones fixed. A scanner outage must not block merges
-      # meanwhile, but it also means this step failing is easy to miss: check the run summary.
+      # A GATE since 2026-12-21: the build fails on a High or Critical finding that HAS a fix (only-fixed). Findings without a fix
+      # cannot be acted on and are only listed in the report. It was report-only until the first findings had been read and the real
+      # ones fixed (OS packages: apt-get upgrade in the Dockerfile; the unused Go binary in the base image: removed there).
+      # Cost of a gate: a new fixable High finding in the base image or in a library of the jar fails this required check on a
+      # commit that did not cause it, until the Dockerfile is rebuilt or the library bumped. A scanner outage (database download)
+      # fails it too: re-run the job.
       # Third-party action, pinned to a COMMIT, not a tag: tags can be rewritten (aquasecurity/trivy-action's were, on 2026-03-19).
       # The job holds no secrets and a read-only token, which is what limits the damage if the action itself is ever compromised.
-      - name: Scan the image for known vulnerabilities (report only)
+      - name: Scan the image for known vulnerabilities (fails on a fixable High or Critical finding)
         id: scan
-        continue-on-error: true
-        timeout-minutes: 8   # a stalled scan must not eat the job's whole 25 minutes: continue-on-error cannot recover from a job timeout
+        timeout-minutes: 8   # a stalled scan must not eat the job's whole 25 minutes
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
         with:
           image: rag-chatbot:ci
-          fail-build: false
+          fail-build: true
+          only-fixed: true
           severity-cutoff: high
           output-format: table
           output-file: grype-report.txt
@@ -137,7 +140,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Image vulnerability scan (Grype, report only)"
+            echo "### Image vulnerability scan (Grype; gate: fixable High or Critical)"
             echo "scan step outcome: \`${{ steps.scan.outcome }}\`"
             echo '```'
             if [ -s grype-report.txt ]; then head -c 60000 grype-report.txt; else echo "(no report was produced)"; fi
