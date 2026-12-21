@@ -22,6 +22,10 @@ FROM eclipse-temurin:25-jre
 RUN apt-get -o Acquire::Retries=3 update \
  && apt-get -o Acquire::Retries=3 -y upgrade \
  && rm -rf /var/lib/apt/lists/*
+# /usr/bin/pebble (a service manager the base image ships, built with Go 1.27.3) is not owned by any package, nothing here starts it
+# (the ENTRYPOINT is java) and the image scan reports four fixable High Go standard-library findings in it. Carrying an unused
+# binary only to have to patch it is worse than not carrying it.
+RUN rm -f /usr/bin/pebble
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build /build/app.jar app.jar
