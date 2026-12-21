@@ -11,6 +11,16 @@ spring:
     password: rag
     hikari:
       connection-timeout: 3000   # fail fast (default 30s) so a database outage gives a quick 503, not a 30s hang
+      data-source-properties:    # driver settings; every pooled connection gets them
+        # Limits Postgres itself enforces, even when this process is stuck. A normal query takes milliseconds, so 5 s is generous;
+        # a query that runs longer is cancelled and the caller gets a 503. lock_timeout ends a wait for a lock held by someone else.
+        # Batch work (indexing, retention) raises statement_timeout for its own transaction only (MaintenanceTimeouts);
+        # schema.sql sets its own and resets them.
+        options: "-c statement_timeout=5000 -c lock_timeout=3000"
+        connectTimeout: 3        # seconds to open a connection to the database
+        socketTimeout: 60        # seconds of silence before the driver gives up on a connection: the backstop for a database host that
+                                 # stops answering (statement_timeout cannot help then). Keep it above every other limit here
+        tcpKeepAlive: true
   sql:
     init:
       mode: always          # runs schema.sql (idempotent) on every start
@@ -35,6 +45,9 @@ app:
     max-concurrent-llm-calls: 8   # per instance; extra requests wait llm-queue-wait-millis, then get search mode
     llm-queue-wait-millis: 1500
     daily-token-budget: 2000000   # input + output tokens per UTC day per instance; spent = search mode. 0 = off
+
+  timeouts:                 # see TimeoutProperties
+    request-deadline-seconds: 45  # a chat request still running after this is stopped and answered 503 + Retry-After. Must exceed llm.timeout-seconds. 0 = off
 
   auth:                     # who may call /v1/chat* and /v1/feedback (see AuthProperties). The admin endpoints have their own token
     mode: "off"             # QUOTED: an unquoted off is the boolean false in YAML. off = open (local demo, the k3d cluster) | jwt = bearer token required. Anything else fails the start

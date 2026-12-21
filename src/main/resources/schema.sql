@@ -2,6 +2,13 @@
 -- the same moment on an empty database (one fails with "duplicate key ... pg_type_typname_nsp_index", seen when two
 -- pods started together). This session-level advisory lock sits on the connection that runs the script; it is
 -- released by the last line, or by Postgres if the connection dies, so a crashed starter cannot block the others.
+-- Every pooled connection starts with a short statement_timeout and lock_timeout (application.yml), which suits a customer
+-- request but not this script: it WAITS on the lock below while another pod finishes the same script, and the ALTER TABLE
+-- lines wait for a lock on a busy table. Allow this script to wait; RESET at the end puts the connection's own limits back
+-- before it goes into the pool.
+SET statement_timeout = '120s';
+SET lock_timeout = '120s';
+
 SELECT pg_advisory_lock(7301002);
 
 -- Idempotent: safe to run on every startup.
@@ -96,3 +103,6 @@ CREATE INDEX IF NOT EXISTS messages_conv_idx         ON messages (conv_id);
 CREATE INDEX IF NOT EXISTS feedback_msg_idx          ON feedback (msg_id);
 
 SELECT pg_advisory_unlock(7301002);
+
+RESET statement_timeout;
+RESET lock_timeout;

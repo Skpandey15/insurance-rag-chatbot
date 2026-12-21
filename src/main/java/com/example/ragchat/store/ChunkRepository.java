@@ -38,6 +38,7 @@ public class ChunkRepository {
     /** Replaces one document and all its chunks atomically: readers never see a half-updated document. */
     @Transactional
     public void replaceDocument(ParsedDocument d, List<Chunk> chunks, List<float[]> vectors) {
+        MaintenanceTimeouts.relax(jdbc);   // indexing is batch work, not a customer request (see MaintenanceTimeouts)
         jdbc.update(
                 """
                 INSERT INTO documents (doc_id, title, product, state, doc_type, version, effective_date,

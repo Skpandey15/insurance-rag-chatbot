@@ -2,8 +2,11 @@ package com.example.ragchat.store;
 
 import com.example.ragchat.config.RetentionProperties;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Deletes stored conversation data: old data on a schedule ({@link #purgeOlderThan}) and everything about one
@@ -27,11 +30,25 @@ public class RetentionService {
     }
 
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
     private final int batchSize;
 
-    public RetentionService(JdbcTemplate jdbc, RetentionProperties props) {
+    public RetentionService(JdbcTemplate jdbc, RetentionProperties props, PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
+        this.tx = transactions == null ? null : new TransactionTemplate(transactions);   // null only in unit tests that never reach the database
         this.batchSize = Math.max(1, props.batchSize());
+    }
+
+    /**
+     * Runs {@code work} in one transaction with a longer statement timeout. The purge and the erase requests are batch work,
+     * not customer requests: the few-second limit that protects the chat path would cut them off on a busy database. As a
+     * side effect the two statements of an erase now commit together.
+     */
+    private <T> T relaxed(Supplier<T> work) {
+        return tx.execute(status -> {
+            MaintenanceTimeouts.relax(jdbc);
+            return work.get();
+        });
     }
 
     /**
@@ -48,14 +65,14 @@ public class RetentionService {
         }
         Report total = new Report(0, 0, 0);
         for (int i = 0; i < MAX_BATCHES_PER_RUN; i++) {
-            Report batch = deleteOldMessages(days);
+            Report batch = relaxed(() -> deleteOldMessages(days));
             total = total.plus(batch);
             if (batch.messages() < batchSize) {
                 break;
             }
         }
         for (int i = 0; i < MAX_BATCHES_PER_RUN; i++) {
-            int gone = deleteOldEmptyConversations(days);
+            int gone = relaxed(() -> deleteOldEmptyConversations(days));
             total = total.plus(new Report(0, 0, gone));
             if (gone < batchSize) {
                 break;
@@ -104,6 +121,10 @@ public class RetentionService {
      * authentication was off have no owner and are not found by this.
      */
     public Report eraseOwner(String owner) {
+        return relaxed(() -> eraseOwnerNow(owner));
+    }
+
+    private Report eraseOwnerNow(String owner) {
         Map<String, Object> row = jdbc.queryForMap(
                 """
                 WITH conv AS (SELECT conv_id FROM conversations WHERE owner = ?),
@@ -118,6 +139,10 @@ public class RetentionService {
     }
 
     public Report eraseConversation(String convId) {
+        return relaxed(() -> eraseConversationNow(convId));
+    }
+
+    private Report eraseConversationNow(String convId) {
         Map<String, Object> row = jdbc.queryForMap(
                 """
                 WITH fb AS (

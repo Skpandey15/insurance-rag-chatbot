@@ -268,6 +268,7 @@ public class ChatService {
         String product = scope.product();
         List<Turn> history = session.recentTurns(chatCfg.historyTurns() * 2);
 
+        checkNotCancelled();
         Plan plan = plan(question, state, product, history, session.subject());
         String messageId = UUID.randomUUID().toString();
         ChatResult result;
@@ -284,6 +285,7 @@ public class ChatService {
                     elapsedMs(started), 0, 0);
         }
 
+        checkNotCancelled();   // a cancelled request must not save half a turn
         session.addExchange(plan.safeQuestion(), result.answer());
         // Remember what this conversation is about, so a long run of pointer follow-ups does not lose it when the question
         // leaves the history window. A prompt-injection attempt is not a subject worth borrowing.
@@ -358,6 +360,7 @@ public class ChatService {
             List<Turn> history, Consumer<String> onToken, long started) {
         List<RetrievedChunk> sources = plan.retrieval().chunks();
         String userMessage = buildUserMessage(plan.safeQuestion(), sources, state, product);
+        checkNotCancelled();   // do not start a Claude call (and pay for it) for a request nobody is waiting for
         LlmResult r = llm.generate(new LlmRequest(SYSTEM_PROMPT, withoutCitationMarkers(history), userMessage, sources), onToken);
 
         String text = r.text();
@@ -433,6 +436,16 @@ public class ChatService {
         } catch (RuntimeException e) {
             // Logging must never break the customer's answer.
             log.warn("Could not persist conversation log: {}", e.toString());
+        }
+    }
+
+    /**
+     * The request deadline cancels a request by interrupting its thread. Blocking calls (database, HTTP) notice that by
+     * themselves; this is for the steps that only compute, so a cancelled request stops between steps instead of finishing.
+     */
+    static void checkNotCancelled() {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new RequestCancelledException();
         }
     }
 
