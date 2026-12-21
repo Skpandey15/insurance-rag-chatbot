@@ -77,6 +77,22 @@ CREATE TABLE IF NOT EXISTS sessions (
     turn_texts TEXT[]      NOT NULL DEFAULT '{}',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The conversation's pinned subject (see FollowUpQuery). A column added later, so existing databases get it here. Nullable, and
+-- the upsert of an older build does not touch it, so a rolling update can run old and new pods side by side.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS subject TEXT;
+
+-- Who a conversation belongs to when caller authentication is on (app.auth.mode=jwt): a hash of issuer and subject, never the
+-- identifier itself. NULL = opened while authentication was off. Nullable and untouched by older builds, like subject above.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner TEXT;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS owner TEXT;
+CREATE INDEX IF NOT EXISTS conversations_owner_idx ON conversations (owner) WHERE owner IS NOT NULL;
+CREATE INDEX IF NOT EXISTS sessions_owner_idx ON sessions (owner) WHERE owner IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sessions_updated_idx ON sessions (updated_at);
+
+-- Indexes the retention purge and the erase-one-conversation request need (without them each delete scans the table).
+CREATE INDEX IF NOT EXISTS conversations_created_idx ON conversations (created_at);
+CREATE INDEX IF NOT EXISTS messages_created_idx      ON messages (created_at);
+CREATE INDEX IF NOT EXISTS messages_conv_idx         ON messages (conv_id);
+CREATE INDEX IF NOT EXISTS feedback_msg_idx          ON feedback (msg_id);
 
 SELECT pg_advisory_unlock(7301002);

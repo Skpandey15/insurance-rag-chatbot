@@ -8,7 +8,7 @@ state/product filtering, guardrails, graceful degradation and an evaluation harn
 > this demo. Nothing here is real insurance information, and no real company's content is used.
 
 > **Status: a tested MVP, not a production system.** It has never served real users, and its only deployment is a local k3d
-> cluster. What would have to be true before it is called production is in [Path to production](#path-to-production).
+> cluster (2 replicas, search mode). What would have to be true before it is called production is in [Path to production](#path-to-production).
 
 Stack: Java 21 bytecode (runs on newer JDKs) · Spring Boot 4 · Postgres + pgvector · in-process embeddings
 (all-MiniLM-L6-v2) · Claude via the official Anthropic Java SDK (optional).
@@ -87,13 +87,22 @@ What is still weak:
   (a follow-up that names a topic but also depends on the old one: "What about my belongings?" after a homeowners question), but 26
   cases is a small sample, and the 12 newest were run once on the first version of the rule, which got two wrong. The planned upgrade is an
   LLM rewrite of the follow-up into a standalone question, with this rule as the fallback.
+- **Pointer follow-ups read against the latest stand-alone question.** A follow-up like "How long does it take?" borrows the
+  conversation's subject: the latest question that stood on its own. The app only passes the last 6 exchanges
+  (`app.chat.history-turns`) to the model and the search, so the subject used to be lost after 6 pointer follow-ups in a row
+  (found on the cluster on 2026-12-20: 6 of 57 identical pointers resolved). The session now keeps that question separately
+  (`sessions.subject`, redacted like everything else, never taken from a prompt-injection attempt), so 14 pointers in a row all
+  resolve, and it survives a restart. Still true: it is the latest stand-alone question, so after "What about rental cars?" a
+  pointer means rental cars, which is usually right and sometimes not; a sentence that names a topic and also points back
+  ("what about its rental cars?") is a heuristic's weak spot (the planned fix is a small model that rewrites the question);
+  a conversation stored before this change is not repaired (it expires after 30 minutes anyway).
 - **Search mode hides the merge.** Search mode shows only 3 passages, so `eval/followups_run.py` against a search-mode app measures the
   top 3 only (it showed F22 failing, which Claude mode passes). Use a Claude-mode app for the real number.
 - **F26 is a badly specified probe**, not a defect: the documents say nothing about glass, so "I don't have information" is the right
   answer, but the runner scores it FAIL because it expects a citation. I left it as written.
 - **The gate still lets unanswerable questions reach Claude** (13 of 30 on the holdout). That costs tokens and relies on Claude abstaining, which it did on every case tried.
 - `grounded` only means "cites a valid source or abstains", not that every claim is true. I checked claims by hand on the first run's sample; there is no automatic check.
-- The Kubernetes deployment is **not** updated to this code and has no Claude credentials (deliberately: your sign-in token is not copied into the cluster).
+- The Kubernetes deployment runs this code (2 replicas, sessions in Postgres) but has **no Claude credentials** (deliberately: your sign-in token is not copied into the cluster), so it answers in search mode. The Claude path was checked on a local run, not in the cluster.
 
 ## Deploy to Kubernetes (local k3d)
 
@@ -104,7 +113,7 @@ open http://rag.demo.localhost:18081                                            
 kubectl --context k3d-platform delete namespace rag-chatbot                            # remove everything
 ```
 
-What it creates, all in its own `rag-chatbot` namespace: the app (1 replica), Postgres + pgvector (StatefulSet, 1Gi volume),
+What it creates, all in its own `rag-chatbot` namespace: the app (2 replicas, sessions in Postgres, a PodDisruptionBudget), Postgres + pgvector (StatefulSet, 1Gi volume),
 a NetworkPolicy so only the app can reach the database, and a Secret with random database and admin credentials (generated
 on first deploy, never printed). The script **requires** `KUBE_CONTEXT` and **refuses anything that is not a `k3d-*` context**,
 so it cannot deploy to a real cluster by accident. Re-running it is safe.
@@ -112,23 +121,37 @@ so it cannot deploy to a real cluster by accident. Re-running it is safe.
 Verified on a k3d cluster: probes, chat, SSE streaming, PII redaction in the cluster database, feedback, the admin guard,
 cross-namespace database isolation, and recovery after the database pod is killed (data kept on the volume, app ready again
 about 3 seconds after the database returns).
+Re-checked on 2026-12-20 after the hardening changes with `eval/hardening-2026-12-20/verify_cluster.py` (24 checks, including a pod
+killed in the middle of a conversation and the data-retention upgrade). It passed 21/21 on the first hardening build and 23/24 on the
+retention build; the earlier runs of that build failed because the shared local cluster's DNS, ingress and API server kept restarting
+when the laptop VM stalled, not because of the app. `eval/hardening-2026-12-20/NOTES.md` has every run and what each failure was.
 
 Operating notes:
-- **One replica only.** Conversation memory is in-process; scale out after swapping in the Redis `SessionStore`.
+- **Replicas.** The manifest runs 2. Sessions live in Postgres (`APP_SESSION_STORE=postgres`), schema creation and indexing are
+  guarded by Postgres advisory locks so pods can start together, and updates roll one pod at a time. With the default `memory`
+  store (local runs) there must be exactly one instance.
+- **Two rate limits.** (1) The gateway: Traefik allows each client address 30 requests a minute (burst 10) on `/v1/chat*` and
+  `/v1/feedback`, counted across all pods (`k8s/ingress.yaml`; the chat page is not limited; it refuses with 429 and `Retry-After`).
+  (2) The app's own limit, per pod, as a second line of defence. The daily token budget still counts per pod, so with 2 replicas
+  the real budget is up to twice the setting. Behind Traefik the app takes the client from the last `X-Forwarded-For` value
+  (`APP_LIMITS_TRUSTFORWARDEDFOR=true`); the gateway uses the connection's own address and ignores that header. Behind a cloud load
+  balancer set `ipStrategy.depth` in the middleware, or every customer looks like one address.
 - **Claude in the cluster:** create the secret yourself (never paste a key into chat), then restart the app:
   `kubectl -n rag-chatbot create secret generic anthropic-api-key --from-literal=ANTHROPIC_API_KEY=...`
   `kubectl -n rag-chatbot rollout restart deploy/rag-chatbot`. Without it the app runs in search mode.
 - **Admin endpoints** need `X-Admin-Token` (value in the `rag-chatbot-secrets` Secret). With no token configured they answer
-  to loopback callers only. This is a shared-secret stopgap, not real authN/Z.
-- **Probes:** `/healthz` (alive) and `/readyz` (database reachable and documents indexed). During a database outage the
-  database call fails after 3 seconds (`hikari.connection-timeout`), so `/readyz` returns 503 quickly. Known wart: chat requests
-  in that window return HTTP 500 where 503 would be more accurate.
+  to loopback callers only. They are not routed through the ingress at all: use `kubectl port-forward`. This is a shared-secret
+  stopgap, not real authN/Z.
+- **Probes:** `/healthz` (alive) and `/readyz` (database reachable and this instance has finished its startup indexing pass; until 2026-12-20 it turned green after the *first* document was stored, see `eval/readiness-2026-12-20/`). During a database outage the
+  database call fails after 3 seconds (`hikari.connection-timeout`), so `/readyz` returns 503 quickly, and `POST /v1/chat/sync`
+  answers 503 with `Retry-After: 5`. The streaming `POST /v1/chat` has already sent its 200 header by then, so it ends with an
+  `error` event instead.
 - The image is loaded straight into the node (`k3d image import`), so there is no registry. For a real cluster you need a
   registry, TLS on the ingress, and proper secret management; this script deliberately does not do that.
 - **Ingress:** `k8s/ingress.yaml` reuses the cluster's existing Traefik controller (IngressClass `traefik`) with the host
   `rag.demo.localhost`, the same convention as `dev.demo.localhost` / `argocd.demo.localhost`. `*.localhost` resolves to
-  127.0.0.1, and k3d maps host port 18081 to the cluster's port 80. SSE streaming works through it unbuffered. The ingress
-  also exposes `/v1/admin/**`; those routes still require the admin token.
+  127.0.0.1, and k3d maps host port 18081 to the cluster's port 80. SSE streaming works through it unbuffered. It routes only `/` (the UI),
+  `/v1/chat*` and `/v1/feedback`; `/v1/admin/**`, `/healthz` and `/readyz` are not routed.
 
 ## API
 
@@ -138,8 +161,11 @@ Operating notes:
 | `POST /v1/chat/sync` | Same pipeline, one JSON response (scripts/tests) |
 | `POST /v1/feedback` | `{messageId, rating: 1 \| -1, comment?}` |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness probes (open) |
+| `POST /v1/admin/owners/erase` | `{sub, iss?}`: erase everything stored for one signed-in caller (only when `app.auth.mode=jwt`; see Caller authentication) |
 | `POST /v1/admin/reindex?force=false` | Re-ingest documents (unchanged ones are skipped by content hash) |
 | `GET /v1/admin/stats` | Active documents/chunks and which LLM mode is running |
+| `POST /v1/admin/retention/run` | Run the retention purge now (see "What is stored, and for how long") |
+| `DELETE /v1/admin/conversations/{id}` | Erase everything stored about one conversation: messages, feedback, record and live session |
 | `GET /v1/admin/eval.txt` · `/eval` | Run the golden-set evaluation (text table / JSON) |
 | `GET /v1/admin/eval/signals.tsv` | Every relevance signal per labelled case, for offline analysis |
 | `GET /v1/admin/eval/holdout.txt` | The frozen holdout. **Spent**; kept for the record, not for tuning |
@@ -150,6 +176,71 @@ curl -s -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application
 ```
 
 Admin endpoints (`/v1/admin/**`) answer to loopback callers only, or require the `X-Admin-Token` header when `app.admin-token` (`APP_ADMIN_TOKEN`) is set.
+
+### Caller authentication (`app.auth`, off by default)
+
+`app.auth.mode` is `"off"` (the default, and what the k3d cluster runs) or `"jwt"`. Write the value **in quotes** in YAML: unquoted
+`off` is the boolean `false`, and the app refuses to start on anything that is not exactly `off` or `jwt`, so a typo never leaves
+the service open by accident. In `jwt` mode every `/v1/**` call except `/v1/admin/**` needs `Authorization: Bearer <token>`;
+the probes and the page stay open and admin keeps its own guard.
+
+| Setting (env) | Meaning |
+|---|---|
+| `app.auth.jwt.algorithm` | `HS256` (shared secret) or `RS256` (public key). Nothing else is accepted, and the token's header must name exactly this one |
+| `app.auth.jwt.hmac-secret` (`APP_AUTH_JWT_HMACSECRET`) | HS256 secret, at least 32 bytes. Put it in a Secret, not in git |
+| `app.auth.jwt.public-key` (`APP_AUTH_JWT_PUBLICKEY`) | RS256 public key (PEM or base64 DER), at least 2048 bits |
+| `app.auth.jwt.issuer`, `audience` | Checked when set (set both in real use) |
+| `app.auth.jwt.clock-skew-seconds` (30), `max-token-chars` (4096) | |
+
+What it does: a missing, malformed, expired, unsigned or wrongly signed token gets 401 with a `WWW-Authenticate: Bearer` challenge
+(and `error="invalid_token"` when one was sent); a conversation belongs to the first caller who uses it, and anyone else gets 403 on
+it, on feedback for its answers, and when quoting its id after the session expired; the rate limit counts a signed-in caller by
+identity, not by address; the database stores a hash of issuer and subject, not the subject. `POST /v1/admin/owners/erase`
+removes everything stored for one caller. The page takes its token from an optional `window.RAG_CHAT_TOKEN_PROVIDER` (an async
+function that returns it); there is no sign-in screen.
+
+**What this is not.** It is a minimal verifier written for this project (JDK and Jackson only), checked against a list of known
+attacks (`eval/auth-2026-12-20/`, 43 live checks), not a vetted library. Before real customers rely on it,
+replace it with a maintained one such as Spring Security's resource server, which also reads an identity provider's key set.
+There is no key rotation, no revocation (a token is good until it expires), no real identity provider was involved, a bad-token
+flood is refused before the per-pod limiter counts it (the gateway limit still does), and the hash is guessable if `sub` is an
+email address. **The cluster runs with it off.**
+
+One defect found on the way: the per-pod limiter was a servlet filter comparing the raw URI, so `/v1/%63hat/sync` and
+`/v1/chat;x=1/sync` reached the chat endpoint without being counted (shown live on the old build: 20 of 20 got through on those
+spellings, against 10 of 20 on the plain path). Both checks are now interceptors, which Spring matches exactly as it matches
+controllers, and everything under `/v1` is covered by default. The gateway limit was never affected.
+
+### Limits and error responses
+
+Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_*`).
+
+| Situation | Response | Setting (default) |
+|---|---|---|
+| A client is over its rate at the gateway (all pods together) | 429 + `Retry-After` (plain text; the page shows a friendly message) | Middleware `gateway-ratelimit` in `k8s/ingress.yaml`: 30 a minute, burst 10 |
+| A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` at one pod | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt unless signed in (a signed-in caller is counted by identity) |
+| `conversationId` is not a UUID the server issued | 400 | |
+| The service already holds too many live conversations (new ones only) | 503 + `Retry-After: 30` | `max-sessions` (10,000) |
+| Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s) |
+| More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
+| The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (2,000,000 input + output tokens per instance) |
+
+### What is stored, and for how long
+
+| Data | Where | Kept |
+|---|---|---|
+| Questions and answers, **after PII redaction**, with the chunks used, tokens and latency (`messages`, `conversations`) | Postgres | `app.retention.message-days` (default **90**), then deleted |
+| Thumbs up/down and the optional comment (`feedback`) | Postgres | Same as the message it belongs to. The comment is redacted like any other message (before 2026-12-20 it was stored as typed) |
+| Live conversation state (`sessions`) | Postgres | Idle sessions are deleted after 30 minutes |
+
+The purge runs hourly on every replica; a Postgres lock lets only one run at a time. It deletes in batches of 5,000, so it never
+holds a long lock, and uses the database clock so replicas agree. `app.retention.message-days: 0` keeps everything. The 90 days is
+a **placeholder**: the real period is a decision for the insurer's legal and compliance people. Redaction catches SSNs, card
+numbers, emails, phone numbers and policy/claim numbers by pattern. It does **not** catch names, street addresses or dates of birth.
+
+A deletion request is handled by `DELETE /v1/admin/conversations/{id}` (operator, behind the admin token). It needs the
+conversation id. A person who was not signed in has no identity in the data, so "all conversations of this person" cannot be found;
+for callers who were signed in (`app.auth.mode=jwt`), `POST /v1/admin/owners/erase` finds and erases all of them.
 
 ## What happens to one question (`ChatService`)
 
@@ -260,8 +351,9 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (101 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
-fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder).
+Run the unit tests with `./mvnw test` (207 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
+rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification, conversation ownership, readiness).
 
 ## Where each design-doc section lives
 
@@ -270,9 +362,9 @@ fallback, term coverage, query expansion, thesaurus consistency, admin access, a
 | 5.1 Ingestion: parse, section-aware chunk, embed, idempotent by content hash, failure isolation | `ingest/` (`DocumentLoader`, `Chunker`, `IngestionService`) |
 | 5.2 Retrieval: metadata filter, hybrid search, RRF | `retrieval/`, `store/ChunkRepository` |
 | 5.3 Grounded generation, citations, refusal | `chat/ChatService`, `llm/ClaudeLlmClient` |
-| 5.4 Conversation memory | `chat/SessionStore` (in-memory) |
+| 5.4 Conversation memory | `chat/SessionStore`: `InMemorySessionStore` (one instance) or `JdbcSessionStore` (Postgres, shared) |
 | 6.2 Timeouts, circuit breaker, fallback, search mode | `llm/CircuitBreaker`, `ResilientLlmClient`, `ExtractiveLlmClient` |
-| 7 PII redaction, audit log of redacted text | `guard/PiiRedactor`, `store/ConversationRepository` |
+| 7 PII redaction, audit log of redacted text, retention | `guard/PiiRedactor`, `store/ConversationRepository`, `store/RetentionService`, `store/RetentionJob` |
 | 8 Golden-set evaluation | `eval/EvalService`, `eval/golden.tsv` |
 | Query translation | `retrieval/QueryExpander`, `data/lexicon.tsv` |
 | Deployment | `Dockerfile`, `k8s/`, `scripts/deploy-k3d.sh` |
@@ -285,58 +377,65 @@ The launch-blocking items here are put in order, with "done when" checks, in [Pa
 |---|---|
 | Better relevance model | **Next.** The cross-encoder gate answers 13 of 30 unanswerable holdout questions. Candidates: re-tune on tuning data + the spent holdout, then validate on a fresh holdout; an extractive QA model trained to say "no answer" (SQuAD 2.0 style) fits this problem closely; or an LLM judge |
 | LLM query rewriting for follow-ups | **Next.** The rule-based follow-up handling (`FollowUpQuery` + second look) fixed the failures found live, but it is a heuristic over 26 test cases. An LLM rewrite into a standalone question, with the rule as fallback, is the planned upgrade |
-| Redis session store | In-memory behind `SessionStore`, so the app is single-instance until swapped |
+| Redis session store | **Not needed for now.** Sessions can live in Postgres (`app.session-store=postgres`), which removes the single-instance limit with no new infrastructure. Redis would only matter for lower latency at high volume |
 | Blue/green index with an eval gate before promotion | v2. Today re-indexing replaces a document atomically, but there is no staged index |
-| Real authN/Z on admin endpoints, rate limiting, bot protection | Admin has only a shared-secret token. All three are needed before any public exposure |
+| Real authN/Z on admin endpoints, a vetted JWT library with key rotation, bot protection | Admin has only a shared-secret token. Customer authentication exists but is optional (off in the cluster) and hand-written (see Caller authentication). Rate limits exist per pod and at the gateway |
 | Semantic/response caching, cost budgets, tracing dashboards | v2 |
 | Real groundedness check | Today: "answer cites at least one valid source, or explicitly abstains". Not a claim-by-claim verification |
 | Filtered ANN caveat | At this size Postgres scans exactly. At scale, pgvector's HNSW + filters can return fewer than K rows (see pgvector iterative scans) |
 
 ## Path to production
 
-Today this is a tested MVP: no real users, one local k3d deployment (still on the older code, in search mode), and the gaps
+Today this is a tested MVP: no real users, one local k3d deployment (2 replicas, search mode, no Claude credentials), and the gaps
 below. This is the order I would work in, with the blockers first. Every step has a "done when" check, so it can be tested
-rather than just ticked.
+rather than just ticked. On 2026-12-20 I worked through what could be done and checked in code and config; a step with a
+**Status** line says what was done and how it was checked (evidence in `eval/hardening-2026-12-20/`), and what was not. A step
+with no status line is still open.
 
 ### Phase 0: before anyone outside the team can reach it
 
 1. **Version control and CI.** The project went into git only when it was published, as a single commit, so there is no real
    history, no review and no pipeline. Work through pull requests and, on each one, run `./mvnw test`, the golden eval (fail on any unexpected failure), the image build and a
    dependency and image vulnerability scan. *Done when:* a pull request that breaks a golden case cannot merge.
+   **Status:** Mostly done (2026-12-20). The repo is on GitHub and every pull request runs three required checks: the unit tests, the golden-eval gate (89/106 on GitHub's clean machine, 0 unexpected failures, the same as my laptop; the model file is downloaded in CI and checked against a pinned SHA-256), and a container-image job that builds the image, starts it against Postgres and requires it to become ready, run as a non-root user (PID 1's uid is read, not the exec process's) and answer a question from the documents. `main` is protected: changes go through a pull request, the three checks must pass, force-pushes and deletion are blocked (admins can still bypass; no approvals are required because there is one maintainer). Secret scanning, push protection and Dependabot alerts and security updates are on. The image is scanned with Grype (`anchore/scan-action`, pinned to a commit rather than a tag because the Trivy action's tags were rewritten in a supply-chain attack in March 2026); the first scan found 10 High findings (Go standard library inside a bundled binary, glibc, shadow), all with fixes available, and 232 Medium ones, almost all Ubuntu packages in the base image. **Not done:** the scan is report-only, so it cannot fail a build yet (the next step is to read the findings, rebuild on a patched base image, then set the threshold); the Java libraries inside the jar are scanned by the same image scan (its Java cataloguer ran and listed no Java findings in the first run), but there is no separate scan of `pom.xml` itself beyond Dependabot's alerts; and three Dependabot pull requests are deliberately left open, because they are decisions, not clicks: the Java 25 runtime image, the JDK 27 build image (not an LTS), and the Maven 3.10 wrapper.
 2. **Authentication, rate limits and a spend cap on `/v1/chat`.** Today anyone who can reach it can send unlimited
    questions, and each Claude answer costs about $0.01. Authenticate callers (for anonymous use: bot protection plus per-IP and
    per-conversation limits at the gateway), add a daily token budget that switches the app to search mode once spent (that
    fallback already exists), and set a spending limit on the Console organization. *Done when:* a scripted burst of 1,000
    requests gets HTTP 429s and the day's spend stops at the budget.
-3. **Limit what one client can do to the service.** The app accepts any `conversationId` the client sends, with no format check, keeps
-   every session it is given until the 30-minute TTL, and writes the id into the conversation log. One client can therefore open
-   unlimited sessions and use up memory. It also lets every request call Claude at once, with no limit on concurrent calls, so a burst
-   could hit the provider's rate limits and open the circuit breaker for every customer, and run up the bill (I have not tested
-   this). Accept only ids the server issued (reject anything that is not a UUID), cap sessions in total and per client, and put a
-   concurrency limit in front of the Claude call: a small queue, then a fast fall back to search mode. *Done when:* a test that
-   opens 100,000 sessions stays inside a fixed memory bound, and 200 simultaneous requests leave the circuit breaker closed for
-   other callers, with the excess served in search mode or refused with 429.
+   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. The token budget is per pod. A gateway-level limit is now in place (see Operating notes): over one minute a client sending 4 requests a second got 39 to 42 through, which is one shared bucket (two per-pod buckets would allow about 80), and no pod's own limiter had to refuse anything. Short bursts are not exact: 11 to 36 of 30 to 40 simultaneous requests got through, most likely because Traefik starts fresh buckets whenever it reloads its configuration, which is frequent on this unstable cluster; I did not prove that. Traefik keeps the counters in memory, so with several Traefik replicas the limit is per replica. Caller authentication now exists (`app.auth.mode=jwt`: signed bearer tokens, each conversation bound to its caller, the rate limit counted per caller; 43 live checks against a real database with independently minted tokens, including unsigned tokens, algorithm confusion and a caller using another's conversation). Not done: it is hand-written and should be replaced by a vetted library, there is no real identity provider, key rotation or revocation, the cluster still runs with it off, bot protection for anonymous use, and the spending limit in the Console (yours to set).
+3. **Limit what one client can do to the service.** The app used to accept any `conversationId`, keep every session it was
+   given until the 30-minute TTL, and let every request call Claude at once. Now only ids the server issued (UUIDs) are accepted
+   (anything else is a 400), live sessions are capped (new ones get a 503), and a concurrency limit sits in front of the Claude
+   call: a request that finds no free slot waits briefly, then gets search mode, and does not count against the circuit breaker.
+   *Done when:* a test that opens 100,000 sessions stays inside a fixed memory bound, and 200 simultaneous requests leave the
+   circuit breaker closed for other callers, with the excess served in search mode or refused with 429.
+   **Status:** Done in code, checked at small scale. Not run at the stated numbers: I checked a cap of 2 sessions (the third new one got a 503, an existing one kept working), invalid ids (400, none reached the table), and 3 simultaneous requests against 1 slot with live Claude (one reached Claude, two got search mode). Unit tests cover the limiter, the cap and the slot release on failure.
 4. **Real admin access.** The shared-secret token is a stopgap, and the ingress exposes `/v1/admin/**`. Move the admin routes
    off the public ingress (an internal listener or a separate service) and put them behind SSO or mTLS. *Done when:*
    `/v1/admin/stats` cannot be reached from the public hostname.
+   **Status:** Partly. The ingress now routes only the UI, `/v1/chat*` and `/v1/feedback`; on the cluster `/v1/admin/*`, `/healthz` and `/readyz` return 404 from outside, and admin still works through a port-forward with the token (401 without it). Not done: SSO or mTLS.
 5. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
    registry (today the image is loaded straight into the node). *Done when:* the key can be rotated without a redeploy.
 
 ### Phase 1: survive failures and more than one copy
 
-6. **Shared session store.** Conversation memory lives in one process (30-minute TTL, no cap on the number of sessions), so
-   there can be only one replica and a restart forgets every conversation. Write the Redis `SessionStore` that the interface
-   already allows, then run at least 2 replicas with a PodDisruptionBudget. *Done when:* killing a pod mid-conversation does
+6. **Shared session store.** Conversation memory used to live in one process, so there could be only one replica and a restart
+   forgot every conversation. Sessions can now live in Postgres (`app.session-store=postgres`, on in the manifest), and the
+   deployment runs 2 replicas with a PodDisruptionBudget and rolling updates. *Done when:* killing a pod mid-conversation does
    not lose the next turn's context.
+   **Status:** Done, with Postgres instead of Redis. Checked locally (a conversation survives an app restart) and on the cluster: a follow-up resolved from stored history on the other pod in 4 of 4 trials, and with the pod that held the first question killed, all 6 follow-ups still resolved with no failed request (replacement ready after 14 s). Two replicas starting together exposed a schema-creation race that crashed one pod; fixed with an advisory lock (4 of 4 crashes before, 0 of 6 after). Concurrent requests in one conversation overwrite each other (last write wins), which one customer typing one message at a time does not trigger.
 7. **Honest errors during a database outage.** Chat requests get HTTP 500 where 503 with `Retry-After` is right (`/readyz`
    already returns 503). *Done when:* a test that stops the database sees 503s, then recovery without a restart.
+   **Status:** Done for `POST /v1/chat/sync`: against an unreachable database it returned 503 with `Retry-After: 5` in 3.1 s, `/readyz` returned 503 and `/healthz` stayed 200. The streaming endpoint has already sent its 200 header, so it ends with an `error` event instead. Recovery after the database returns was checked earlier on the cluster (about 3 s).
 8. **A real database.** One Postgres pod with a 1 Gi volume and no backups. Use managed Postgres with pgvector, automated
    backups and point-in-time recovery, and do one restore drill. *Done when:* a restore into a new instance passes the golden eval.
 9. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
    reviewed, rolled forward and rolled back.
+   **Status:** Open. The only change is that simultaneous first starts are now safe: `schema.sql` takes a Postgres advisory lock first and releases it last. There are still no versioned migrations.
 10. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
    eval against it and promote only if it passes (blue/green). *Done when:* a deliberately bad document set is rejected by the gate.
-
+   **Status:** Open. Indexing is now serialised across replicas with an advisory lock (checked: while the lock was held a reindex was skipped, and it ran again once the lock was free), but there is still no staged index.
 ### Phase 2: see it and size it
 
 11. **Metrics, tracing and alerts.** Today there is one log line per answer (decision, model, confidence, latency, degraded) and
@@ -348,9 +447,35 @@ rather than just ticked.
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
     an agreed p95 at the expected peak with headroom, and overload shows up as 429s, not crashes.
-13. **Data retention and privacy.** Redacted questions and answers are stored in `messages` with no retention limit or purge, and
-    the PII redaction has only been tested on synthetic examples. Define retention, who may read the log and how a deletion
-    request is handled, and measure redaction recall on real, consented data.
+    **Status:** Partly: a load-test tool and what it showed, but no capacity number I would stand behind. `eval/load-test-2026-12-20/loadtest.py`
+    drives a scratch database and the jar with a closed loop (N workers, each asking the next of the 57 answerable golden questions
+    as soon as the last answer arrives), steps N up to 256, and records throughput, p50/p95/p99, JVM CPU and memory, GC, the database
+    connections afterwards and the VM's own CPU. No Claude calls, so it costs nothing and does not say what Claude mode can carry.
+    What I can say: (1) **A search-mode answer costs about 75 to 110 ms of JVM CPU** (seven measurements, calm and busy VM alike:
+    76, 76, 79, 79, 85, 104 and 108 ms), so roughly 10 to 13 answers a second per core (probably mostly the cross-encoder; I did not profile it). The pod asks for
+    250m CPU and has no limit; that request is probably too low, but I have not changed it because there is no agreed peak to size for.
+    (2) In two short windows when the VM was calm (5 to 6 s per level, so only a sketch) one JVM on a 15-core laptop did 100 to 144
+    answers a second at 2 to 4 workers with p95 under 70 ms, 0 errors, 480 to 850 MB resident with a 921 MB heap (the pod's
+    setting) and no full GC. Absolute numbers on the 4-CPU VM will be lower. (3) **With the VM busy, requests hang instead of failing.** The VM
+    that runs Postgres was also running four k3d clusters, 4.4 to 5.5 busy cores of 4 every time I sampled it over about an hour, and the app's database round trip read up to 486 ms; at 4 workers
+    four requests took 39 s each and nothing timed out. Only getting a pooled connection has a timeout (3 s); a query that is slow
+    has none, and no request has a deadline. A statement timeout and a per-request deadline that answers 503 are the fix; not done.
+    **Not measured:** the overload levels (64 to 256 workers) and the SSE comparison never ran validly because of that VM,
+    so "overload shows up as 429s, not crashes" is still unproven; Claude mode; autoscaling. To get the real curve, stop the other
+    clusters and run `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
+13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
+    tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
+    redaction recall on real, consented data.
+   **Status:** Partly. Done: a purge job with a configurable period (default 90 days, a placeholder), an operator endpoint that
+   erases one conversation, and a fix for a privacy bug found while doing this: feedback comments were stored **unredacted**
+   (now redacted before they are stored and cut to length; a test with the old behaviour put back fails). Checked on a real
+   Postgres (`eval/hardening-2026-12-20/verify_retention.py`, 18 checks), on a copy of the populated development database, and in
+   the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
+   job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
+   the real retention period (legal's decision); who may read the log (today: anyone with database access; there is no
+   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names, addresses and dates of birth are
+   not redacted; backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
+   real data.
 
 ### Phase 3: make the answers trustworthy
 
@@ -395,6 +520,9 @@ eval/holdout.tsv      frozen holdout, run once at the end
 eval/followups.tsv     26 two-turn follow-up cases (F01-F14 baselined before the fix, F15-F26 written after it)
 eval/followups_run.py  runs them against a running app (use a Claude-mode app for the real number)
 eval/live-claude-2026-12-20/  the live Claude test script, run-1/2/3 numbers and the run 2 and 3 transcripts
+eval/hardening-2026-12-20/    live, cluster and startup-race checks for the limits, shared sessions, 2 replicas and data retention (NOTES.md first)
+.github/              CI workflow (unit tests, golden-eval gate, container image build/smoke test/scan) and Dependabot
+docs/                 the system design the README refers to
 eval/analysis/        offline analysis, pre-registered rules, holdout run record
 models/               cross-encoder files (scripts/fetch-model.sh)
 study/                Week 1 lesson and labs for the LLM API basics (study/README.md)

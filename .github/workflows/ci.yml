@@ -8,19 +8,27 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request makes the older run pointless, so those share a group and the old run is cancelled.
+# Every other run (pushes to main) gets a group of its own: runs in one group keep only ONE queued run, so a shared group would
+# silently drop the verdict of a commit that was waiting when the next push arrived.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
       - name: Cache the relevance model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: model-${{ hashFiles('scripts/fetch-model.sh') }}
@@ -32,6 +40,7 @@ jobs:
   golden-eval:
     name: Golden eval gate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: test
     services:
       postgres:
@@ -45,14 +54,14 @@ jobs:
           --health-cmd "pg_isready -U rag -d ragchat"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
       - name: Cache the relevance model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: model-${{ hashFiles('scripts/fetch-model.sh') }}
@@ -71,9 +80,98 @@ jobs:
           grep -E "^Unexpected failures: 0 " eval.txt || { echo "::error::golden eval has unexpected failures"; exit 1; }
       - name: Keep the eval output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-eval
           path: |
             eval.txt
             app.log
+
+  # The container image was never built in CI: every check above runs from the jar, so a change to the Dockerfile or a base-image
+  # bump (Dependabot opens those) could pass CI and still break the deployed image. This builds the image and runs it.
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: test
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+          POSTGRES_DB: ragchat
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d ragchat"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache the relevance model
+        uses: actions/cache@v6
+        with:
+          path: models
+          key: model-${{ hashFiles('scripts/fetch-model.sh') }}
+      - run: ./scripts/fetch-model.sh
+      - name: Build the image
+        run: docker build -t rag-chatbot:ci .
+      # Vulnerability scan of the image we just built (OS packages and the Java libraries inside the jar).
+      # REPORT ONLY for now: continue-on-error, and fail-build is off. The threshold (severity-cutoff) is recorded so the gate can be
+      # switched on once the first findings have been read and the real ones fixed. A scanner outage must not block merges
+      # meanwhile, but it also means this step failing is easy to miss: check the run summary.
+      # Third-party action, pinned to a COMMIT, not a tag: tags can be rewritten (aquasecurity/trivy-action's were, on 2026-03-19).
+      # The job holds no secrets and a read-only token, which is what limits the damage if the action itself is ever compromised.
+      - name: Scan the image for known vulnerabilities (report only)
+        id: scan
+        continue-on-error: true
+        timeout-minutes: 8   # a stalled scan must not eat the job's whole 25 minutes: continue-on-error cannot recover from a job timeout
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
+        with:
+          image: rag-chatbot:ci
+          fail-build: false
+          severity-cutoff: high
+          output-format: table
+          output-file: grype-report.txt
+          cache-db: true
+      - name: Show the scan result in the run summary
+        if: always()
+        run: |
+          {
+            echo "### Image vulnerability scan (Grype, report only)"
+            echo "scan step outcome: \`${{ steps.scan.outcome }}\`"
+            echo '```'
+            if [ -s grype-report.txt ]; then head -c 60000 grype-report.txt; else echo "(no report was produced)"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the scan report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-report
+          path: grype-report.txt
+          if-no-files-found: ignore
+      - name: Run it against the database; it must become ready, run as a non-root user and answer a question
+        run: |
+          docker run -d --name app --network host -e APP_LLM_PROVIDER=extractive rag-chatbot:ci
+          for i in $(seq 1 60); do
+            curl -fs http://127.0.0.1:8765/readyz >/dev/null && break
+            docker ps -q --filter name=app | grep -q . || { echo "the container exited"; docker logs app | tail -60; exit 1; }
+            sleep 3
+          done
+          curl -fs http://127.0.0.1:8765/readyz >/dev/null || { echo "not ready in time"; docker logs app | tail -60; exit 1; }
+          # PID 1 is the Java process (exec-form ENTRYPOINT). `docker exec ... id -u` would only report the user the exec runs as.
+          uid=$(docker exec app cat /proc/1/status | awk '/^Uid:/ {print $2}')
+          echo "uid of the application process (pid 1): $uid"
+          [ "$uid" != "0" ] || { echo "::error::the container runs as root"; exit 1; }
+          reply=$(curl -fs -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application/json' \
+            -d '{"message":"Is earthquake damage covered?","context":{"state":"CA","product":"home"}}')
+          echo "$reply" | head -c 600; echo
+          echo "$reply" | grep -q '"decision":"ANSWER"' || { echo "::error::the image did not answer a question the documents cover"; docker logs app | tail -60; exit 1; }
+      - name: Keep the container log
+        if: always()
+        run: docker logs app > container.log 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: container-log
+          path: container.log

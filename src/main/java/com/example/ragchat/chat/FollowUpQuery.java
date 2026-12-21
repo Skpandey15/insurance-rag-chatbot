@@ -58,11 +58,19 @@ final class FollowUpQuery {
     private FollowUpQuery() {}
 
     static String build(String question, List<Turn> history) {
-        if (history == null || history.isEmpty() || question.split("\\s+").length > MAX_FOLLOW_UP_WORDS) {
+        return build(question, history, null);
+    }
+
+    /**
+     * @param pinnedSubject the latest question of this conversation that stood on its own, kept by the session even after
+     *                      it has left the history window (null when there is none, e.g. a session stored before this existed)
+     */
+    static String build(String question, List<Turn> history, String pinnedSubject) {
+        if (question.split("\\s+").length > MAX_FOLLOW_UP_WORDS || (isEmpty(history) && isBlank(pinnedSubject))) {
             return question;
         }
         if (!bringsOwnTopic(question)) {
-            return subject(history).map(earlier -> earlier + " " + question).orElse(question);
+            return subject(history, pinnedSubject).map(earlier -> earlier + " " + question).orElse(question);
         }
         return question;
     }
@@ -70,11 +78,13 @@ final class FollowUpQuery {
     /**
      * The earlier user message a follow-up should borrow: the latest one that can stand on its own. A chain such as
      * "collision deductibles?" -> "what is its range?" -> "how long does it take?" must borrow the first question, not
-     * the second (which is only a pointer). If nothing earlier stands alone, the latest user message is used, as before.
+     * the second (which is only a pointer). If nothing in the window stands alone, the session's pinned subject is used (it
+     * outlives the window: after more than a window's worth of pointers the original question is gone from the history, which
+     * is what made a long run of "what about it?" lose the topic). With neither, the latest user message is used, as before.
      */
-    private static Optional<String> subject(List<Turn> history) {
+    private static Optional<String> subject(List<Turn> history, String pinnedSubject) {
         String latest = null;
-        for (int i = history.size() - 1; i >= 0; i--) {
+        for (int i = (history == null ? 0 : history.size()) - 1; i >= 0; i--) {
             Turn t = history.get(i);
             if (!"user".equals(t.role())) {
                 continue;
@@ -86,10 +96,19 @@ final class FollowUpQuery {
                 return Optional.of(t.content());
             }
         }
-        return Optional.ofNullable(latest);
+        return isBlank(pinnedSubject) ? Optional.ofNullable(latest) : Optional.of(pinnedSubject);
     }
 
-    private static boolean standsAlone(String question) {
+    private static boolean isEmpty(List<Turn> history) {
+        return history == null || history.isEmpty();
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** True when a question can serve as the conversation's subject: long enough, or it names a topic of its own. */
+    static boolean standsAlone(String question) {
         return question.split("\\s+").length > MAX_FOLLOW_UP_WORDS || bringsOwnTopic(question);
     }
 
@@ -100,10 +119,14 @@ final class FollowUpQuery {
      * Empty when there is nothing to borrow, the question is long, or {@link #build} already borrowed.
      */
     static Optional<String> borrowedAlternative(String question, List<Turn> history) {
-        if (history == null || history.isEmpty() || question.split("\\s+").length > MAX_FOLLOW_UP_WORDS || !bringsOwnTopic(question)) {
+        return borrowedAlternative(question, history, null);
+    }
+
+    static Optional<String> borrowedAlternative(String question, List<Turn> history, String pinnedSubject) {
+        if ((isEmpty(history) && isBlank(pinnedSubject)) || question.split("\\s+").length > MAX_FOLLOW_UP_WORDS || !bringsOwnTopic(question)) {
             return Optional.empty();
         }
-        return subject(history).map(earlier -> earlier + " " + question);
+        return subject(history, pinnedSubject).map(earlier -> earlier + " " + question);
     }
 
     /** True when the question names a topic of its own and does not point back at an earlier answer. */
