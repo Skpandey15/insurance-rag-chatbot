@@ -2,13 +2,26 @@
 FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /build
 COPY pom.xml .
-RUN mvn -B -ntp -q dependency:go-offline          # own layer: re-downloaded only when pom.xml changes
+# Maven Central answers 429 (rate limit) to busy CI runners now and then; that failed the required "Container image" check on
+# main once (2026-12-21) although nothing was wrong. Try up to 4 times, waiting longer each time, before giving up.
+# own layer: re-downloaded only when pom.xml changes
+RUN for i in 1 2 3 4; do \
+      mvn -B -ntp -q dependency:go-offline && exit 0; \
+      echo "dependency download failed (attempt $i of 4), retrying"; sleep $((i * 20)); \
+    done; exit 1
 COPY src ./src
-RUN mvn -B -ntp -q -DskipTests package \
- && cp target/insurance-rag-chatbot-*.jar app.jar
+RUN for i in 1 2 3 4; do \
+      mvn -B -ntp -q -DskipTests package && cp target/insurance-rag-chatbot-*.jar app.jar && exit 0; \
+      echo "build failed (attempt $i of 4), retrying"; sleep $((i * 20)); \
+    done; exit 1
 
 # ---- run: glibc JRE on purpose (ONNX Runtime has no musl/Alpine build), non-root
 FROM eclipse-temurin:25-jre
+# Security fixes for the base image's OS packages (glibc, openssl, shadow ...) that the vulnerability scan reports: the base image
+# is rebuilt less often than the distribution publishes them. The version of each package is whatever is current at build time.
+RUN apt-get -o Acquire::Retries=3 update \
+ && apt-get -o Acquire::Retries=3 -y upgrade \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build /build/app.jar app.jar
