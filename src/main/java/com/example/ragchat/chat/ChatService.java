@@ -286,6 +286,7 @@ public class ChatService {
         }
 
         checkNotCancelled();   // a cancelled request must not save half a turn
+        CommitGate.beginCommit();   // from here the deadline waits for the save instead of answering 503 (see CommitGate)
         session.addExchange(plan.safeQuestion(), result.answer());
         // Remember what this conversation is about, so a long run of pointer follow-ups does not lose it when the question
         // leaves the history window. A prompt-injection attempt is not a subject worth borrowing.

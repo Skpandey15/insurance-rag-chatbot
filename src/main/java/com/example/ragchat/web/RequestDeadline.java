@@ -1,5 +1,6 @@
 package com.example.ragchat.web;
 
+import com.example.ragchat.chat.CommitGate;
 import com.example.ragchat.config.AppProperties;
 import com.example.ragchat.config.TimeoutProperties;
 import java.util.concurrent.CancellationException;
@@ -28,13 +29,25 @@ import org.springframework.stereotype.Component;
  *
  * <p>The worker runs on a different thread than the request handler, so anything kept in a thread-local is not visible to
  * it. Pass what the work needs as arguments.
+ *
+ * <p>Saving the turn is protected by a {@link CommitGate}: when time is up the deadline either cancels the request before it
+ * starts saving (nothing is stored, the caller gets the 503) or finds it already saving and waits up to the commit grace
+ * for it, so a stored turn is never answered with a 503. If the save itself is stuck past that grace (a database that does
+ * not honour its own statement timeout), the deadline gives up and the turn may still be stored: that case is not covered.
  */
 @Component
 public class RequestDeadline implements DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(RequestDeadline.class);
 
+    /**
+     * How long a request that is already saving its turn may keep going after the deadline. The longest a statement can run
+     * is the database's own statement_timeout (5 s); the save is a few statements, so 10 s covers a slow but healthy database.
+     */
+    static final long DEFAULT_COMMIT_GRACE_MILLIS = 10_000;
+
     private final long deadlineMillis;
+    private final long commitGraceMillis;
     private final ExecutorService workers =
             Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("chat-", 0).factory());
 
@@ -51,7 +64,13 @@ public class RequestDeadline implements DisposableBean {
 
     /** For tests: the deadline in milliseconds; 0 or less = no deadline. */
     public RequestDeadline(long deadlineMillis) {
+        this(deadlineMillis, DEFAULT_COMMIT_GRACE_MILLIS);
+    }
+
+    /** For tests: also the commit grace in milliseconds. */
+    public RequestDeadline(long deadlineMillis, long commitGraceMillis) {
         this.deadlineMillis = Math.max(0, deadlineMillis);
+        this.commitGraceMillis = Math.max(0, commitGraceMillis);
     }
 
     /**
@@ -62,16 +81,48 @@ public class RequestDeadline implements DisposableBean {
         if (deadlineMillis <= 0) {
             return work.get();
         }
-        Future<T> future = workers.submit(work::get);
+        CommitGate gate = new CommitGate();
+        Future<T> future = workers.submit(() -> gate.bindAround(work));
         try {
             return future.get(deadlineMillis, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
+            if (gate.tryCancel()) {
+                future.cancel(true);
+                throw new RequestDeadlineException(deadlineMillis);
+            }
+            return finishSaving(future);
+        } catch (InterruptedException e) {
+            gate.tryCancel();
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new RequestDeadlineException(deadlineMillis);   // the handler thread itself was interrupted (shutting down)
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException r) {
+                throw r;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new IllegalStateException(cause);
+        }
+    }
+
+    /**
+     * The request was already saving its turn when time ran out: give it the grace period to finish, and hand the caller the
+     * reply of the turn that was stored. Only if the save is stuck past the grace is the request given up on.
+     */
+    private <T> T finishSaving(Future<T> future) {
+        try {
+            return future.get(commitGraceMillis, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            log.warn("A request was still saving its turn {} ms after its deadline; giving up on it", commitGraceMillis);
             future.cancel(true);
             throw new RequestDeadlineException(deadlineMillis);
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            throw new RequestDeadlineException(deadlineMillis);   // the handler thread itself was interrupted (shutting down)
+            throw new RequestDeadlineException(deadlineMillis);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException r) {
@@ -90,7 +141,11 @@ public class RequestDeadline implements DisposableBean {
      * finished first, {@code onTimeout} never runs.
      */
     public void runAsync(Runnable body, Runnable onTimeout) {
-        Future<?> future = workers.submit(body);
+        CommitGate gate = new CommitGate();
+        Future<?> future = workers.submit(() -> gate.bindAround(() -> {
+            body.run();
+            return null;
+        }));
         if (deadlineMillis <= 0) {
             return;
         }
@@ -98,8 +153,21 @@ public class RequestDeadline implements DisposableBean {
             try {
                 future.get(deadlineMillis, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
-                if (future.cancel(true)) {   // false = it finished in the meantime: nothing to report
-                    onTimeout.run();
+                if (gate.tryCancel()) {
+                    if (future.cancel(true)) {   // false = it finished in the meantime: nothing to report
+                        onTimeout.run();
+                    }
+                    return;
+                }
+                // Already saving its turn: let it finish (it ends the stream itself); give up only if the save is stuck.
+                try {
+                    future.get(commitGraceMillis, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException late) {
+                    if (future.cancel(true)) {
+                        onTimeout.run();
+                    }
+                } catch (InterruptedException | ExecutionException | CancellationException done) {
+                    // finished or failed on its own
                 }
             } catch (InterruptedException | ExecutionException | CancellationException e) {
                 // finished or failed on its own; the body reports its own errors

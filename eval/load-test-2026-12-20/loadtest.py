@@ -3,7 +3,8 @@
 nothing and measures OUR code: redaction, intent guard, hybrid retrieval, cross-encoder, answer gate, Postgres session store.
 
 What it does
-  * creates a scratch database `loadtest` in the `rag-pg` container (and drops it at the end), starts the jar natively on port
+  * creates a scratch database `loadtest` in the `rag-pg` container, or in the cluster's postgres-0 pod when LOADTEST_K3D_CONTEXT
+    is set (and drops it at the end), starts the jar natively on port
     18765 with the same heap the pod gets (-Xmx921m = 60% of the 1536Mi limit), indexes the synthetic documents,
   * runs a CLOSED LOOP: N workers each send a request, wait for the answer, send the next (no think time). N is raised step by
     step, so the run shows where throughput stops growing and what happens past that point,
@@ -23,7 +24,7 @@ What it does NOT measure (the README says so too)
     server slows, so it hides some of the queueing a real traffic spike causes.
 
 Usage:  python3 -I eval/load-test-2026-12-20/loadtest.py [--secs 30] [--levels 1,2,4,8,16,32,64,128,256] [--sse-levels 8,32]
-Needs: Docker with the `rag-pg` container, the built jar in target/, models/ in the project folder, port 18765 free.
+Needs: Docker with the `rag-pg` container (or LOADTEST_K3D_CONTEXT plus a port-forward to postgres-0 on 5433), the built jar in target/, models/ in the project folder, port 18765 free.
 """
 import argparse, http.client, json, os, platform, random, re, subprocess, sys, tempfile, threading, time
 
@@ -34,9 +35,20 @@ DB, PORT = "loadtest", 18765
 SPECIAL = {"HANDOFF", "QUOTE", "INJECTION", "NO_ANSWER"}
 
 
+# Where the database lives. Default: the `rag-pg` Docker container. If LOADTEST_K3D_CONTEXT is set (added 2026-12-21, after the
+# Docker wipe removed rag-pg), the scratch database is created inside the cluster's own `postgres-0` pod instead and the caller
+# provides a port-forward on 5433 (see eval/load-test-2026-12-21/NOTES.md); the password for the JVM comes from the environment
+# (SPRING_DATASOURCE_PASSWORD), never from this file.
+K3D_CONTEXT = os.environ.get("LOADTEST_K3D_CONTEXT")
+
+
 def psql(sql, db=DB):
-    r = subprocess.run(["docker", "exec", "rag-pg", "psql", "-U", "rag", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql],
-                       capture_output=True, text=True, timeout=60)
+    if K3D_CONTEXT:
+        cmd = ["kubectl", "--context", K3D_CONTEXT, "-n", "rag-chatbot", "exec", "postgres-0", "--",
+               "psql", "-U", "rag", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql]
+    else:
+        cmd = ["docker", "exec", "rag-pg", "psql", "-U", "rag", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip())
     return r.stdout.strip()

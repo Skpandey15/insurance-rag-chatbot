@@ -1,0 +1,38 @@
+questions: 57 answerable golden-set questions; level length 30 s
+machine: {"cpu": "Apple M5 Pro", "logical_cpus": 15, "memory_gb": 24, "os": "macOS-27.2.1-arm64-arm-64bit", "java": "openjdk version \"27\" 2026-09-15", "load_avg_before": [2.73, 3.06, 2.73]}
+ready after 8 s (includes indexing the documents)
+chunks in the index: 70
+   warm-up N=4     132.2 req/s  ok=100.0%  p50=   31 p95=   49 p99=   67 max=93 ms  jvm=10.0 cores  rss=815 MB  N/(X*R)=1.0  {200: 1322} {'ANSWER': 1145, 'NO_ANSWER': 177}
+             environment: calm start  vm idle=0.16 cores, db probe=3 ms, vm during=1.43 cores, mac load=4.5
+      sync N=1      54.8 req/s  ok=100.0%  p50=   20 p95=   29 p99=   38 max=54 ms  jvm=4.27 cores  rss=737 MB  N/(X*R)=1.0  {200: 1642} {'ANSWER': 1444, 'NO_ANSWER': 198}
+             environment: calm start  vm idle=0.16 cores, db probe=3 ms, vm during=0.63 cores, mac load=5.0
+      sync N=2      87.2 req/s  ok=100.0%  p50=   24 p95=   38 p99=   48 max=57 ms  jvm=7.01 cores  rss=511 MB  N/(X*R)=1.0  {200: 2615} {'ANSWER': 2244, 'NO_ANSWER': 371}
+             environment: calm start  vm idle=0.17 cores, db probe=2 ms, vm during=1.08 cores, mac load=6.4
+      sync N=4     124.3 req/s  ok=100.0%  p50=   33 p95=   54 p99=   74 max=114 ms  jvm=9.96 cores  rss=527 MB  N/(X*R)=1.0  {200: 3730} {'ANSWER': 3250, 'NO_ANSWER': 480}
+             environment: calm start  vm idle=0.17 cores, db probe=2 ms, vm during=1.52 cores, mac load=10.0
+      sync N=8     127.5 req/s  ok=100.0%  p50=   61 p95=  107 p99=  135 max=227 ms  jvm=10.69 cores  rss=505 MB  N/(X*R)=1.0  {200: 3828} {'ANSWER': 3312, 'NO_ANSWER': 516}
+             environment: calm start  vm idle=0.22 cores, db probe=2 ms, vm during=1.39 cores, mac load=14.2
+      sync N=16    129.0 req/s  ok=100.0%  p50=  118 p95=  196 p99=  243 max=335 ms  jvm=10.69 cores  rss=451 MB  N/(X*R)=1.0  {200: 3877} {'ANSWER': 3393, 'NO_ANSWER': 484}
+             environment: calm start  vm idle=0.23 cores, db probe=3 ms, vm during=1.32 cores, mac load=16.9
+      sync N=32    151.2 req/s  ok=100.0%  p50=  187 p95=  420 p99=  565 max=919 ms  jvm=11.43 cores  rss=454 MB  N/(X*R)=1.0  {200: 4558} {'ANSWER': 3944, 'NO_ANSWER': 614}
+             environment: calm start  vm idle=0.17 cores, db probe=2 ms, vm during=1.37 cores, mac load=17.5
+      sync N=64    138.8 req/s  ok=100.0%  p50=  391 p95= 1056 p99= 1443 max=2474 ms  jvm=10.97 cores  rss=424 MB  N/(X*R)=0.99  {200: 4212} {'ANSWER': 3671, 'NO_ANSWER': 541}
+             environment: calm start  vm idle=0.16 cores, db probe=3 ms, vm during=1.4 cores, mac load=15.8
+      sync N=128   128.5 req/s  ok= 99.8%  p50=  787 p95= 2463 p99= 3486 max=5448 ms  jvm=10.82 cores  rss=458 MB  N/(X*R)=0.99  {200: 3951, 503: 7} {'ANSWER': 3427, 'NO_ANSWER': 524}
+             environment: calm start  vm idle=0.28 cores, db probe=2 ms, vm during=1.41 cores, mac load=16.5
+      sync N=256   125.5 req/s  ok= 90.9%  p50= 1555 p95= 4333 p99= 5886 max=8902 ms  jvm=10.54 cores  rss=496 MB  N/(X*R)=0.98  {200: 3607, 503: 361} {'ANSWER': 3134, 'NO_ANSWER': 473}
+             environment: calm start  vm idle=0.22 cores, db probe=3 ms, vm during=1.38 cores, mac load=20.4
+       sse N=8     102.8 req/s  ok=100.0%  p50=   74 p95=  130 p99=  164 max=203 ms  jvm=10.42 cores  rss=520 MB  N/(X*R)=1.0  {200: 3087} {'ANSWER': 2659, 'NO_ANSWER': 428}
+             environment: calm start  vm idle=0.15 cores, db probe=3 ms, vm during=1.39 cores, mac load=21.6
+       sse N=32    117.0 req/s  ok=100.0%  p50=  237 p95=  549 p99=  762 max=1285 ms  jvm=10.87 cores  rss=505 MB  N/(X*R)=1.0  {200: 3528} {'ANSWER': 3045, 'NO_ANSWER': 483}
+             environment: calm start  vm idle=0.18 cores, db probe=2 ms, vm during=1.38 cores, mac load=20.4
+--- recovery check, 5 s after the heaviest level
+recovery: {"readyz": 200, "ok_of_20": 20, "p50_ms": 12, "baseline_p50_ms_at_1_worker": 20}
+database connections after the run: active=1, idle=10 | messages, conversations, sessions: 80063|16494|16488
+GC: {"pauses": 119, "full_gcs": 0, "total_pause_ms": 237, "max_pause_ms": 9}
+log lines with ERROR/Exception: 425
+      368 x #-#-#T#:#:#.#+#:#  WARN # --- [insurance-rag-chatbot] [t-handler-#] c.e.ragchat.web.ApiExceptionHandler      : Database unavailable: org.springframework.jdbc.CannotGetJdb
+       49 x #-#-#T#:#:#.#+#:#  WARN # --- [insurance-rag-chatbot] [     chat-#] com.example.ragchat.chat.ChatService     : Could not save the conversation state: org.springframework.
+        8 x #-#-#T#:#:#.#+#:#  WARN # --- [insurance-rag-chatbot] [     chat-#] com.example.ragchat.chat.ChatService     : Could not persist conversation log: org.springframework.jdb
+results written to eval/load-test-2026-12-21/results.json | app log: /var/folders/6x/jq0wvzr96m5b6dgbps8s02nr0000gn/T/loadtest-bex5rsc5/app.log
+loadtest exit=0
