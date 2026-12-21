@@ -11,6 +11,7 @@ import re, subprocess, sys
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
 TESTS = ("ChatAdmissionTest,ChatAdmissionInterceptorTest,ChatAdmissionHttpTest,ChatServiceStoreFailureTest,AdmissionConfigTest,"
          "CustomerAccessTest,RateLimitInterceptorTest")
+RESULT = "mutation_checks_result.txt"   # the follow-up script (mutation_checks_followup.py) writes its own file
 W = "src/main/java/com/example/ragchat/web/"
 C = "src/main/java/com/example/ragchat/chat/"
 
@@ -126,7 +127,7 @@ def main():
     print("survived:", survived or "none")
     lines.append("restored, the mutated files equal the committed ones: %s" % clean)
     lines.append("survived: %s" % (survived or "none"))
-    open(ROOT + "/eval/load-test-2026-12-22/mutation_checks_result.txt", "w").write("\n".join(lines) + "\n")
+    open(ROOT + "/eval/load-test-2026-12-22/" + RESULT, "w").write("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":
