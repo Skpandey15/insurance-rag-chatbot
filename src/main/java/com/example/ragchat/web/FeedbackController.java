@@ -19,6 +19,7 @@ public class FeedbackController {
     public record FeedbackRequest(String messageId, int rating, String comment) {}
 
     private static final int MAX_COMMENT_CHARS = 500;
+    private static final int MAX_REDACTION_INPUT_CHARS = 10 * MAX_COMMENT_CHARS;
 
     private final ConversationRepository conversations;
     private final PiiRedactor redactor;
@@ -54,13 +55,21 @@ public class FeedbackController {
 
     /**
      * A customer's free-text comment may contain a phone number, an email or a policy number, like any other message.
-     * Redact first, then cut to length (cutting first could leave half an identifier that no longer matches a pattern).
+     * Redact first, then cut to length (cutting first at 500 could leave half an identifier that no longer matches a pattern).
+     *
+     * <p>But the text handed to the redactor is first cut at {@link #MAX_REDACTION_INPUT_CHARS}, ten times the final limit. Nothing
+     * limits the size of a request body, and until 2026-12-21 the redactor's cost grew with the SQUARE of the text (40,000 characters
+     * took 5 to 33 seconds), so one comment of a few hundred kilobytes could keep a CPU busy for hours; the patterns are linear now
+     * (PiiRedactorCostTest) and this keeps the work bounded whatever a pattern does in future. It cannot leak: redaction shortens text by
+     * at most a factor of 3 or 4 (an address of about 30 characters becomes "[ADDRESS]"), so the 500 characters that are kept always
+     * come from well before the cut at 5,000, and a half identifier left at that cut lies beyond them.
      */
     String storableComment(String comment) {
         if (comment == null) {
             return null;
         }
-        String redacted = redactor.redact(comment);
+        String bounded = comment.length() <= MAX_REDACTION_INPUT_CHARS ? comment : comment.substring(0, MAX_REDACTION_INPUT_CHARS);
+        String redacted = redactor.redact(bounded);
         return redacted.length() <= MAX_COMMENT_CHARS ? redacted : redacted.substring(0, MAX_COMMENT_CHARS);
     }
 }
