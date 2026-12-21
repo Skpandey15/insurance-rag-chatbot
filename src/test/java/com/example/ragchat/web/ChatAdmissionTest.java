@@ -69,6 +69,7 @@ class ChatAdmissionTest {
         ChatAdmission.Permit held = g.tryAdmit().orElseThrow();
         List<Optional<ChatAdmission.Permit>> got = new ArrayList<>();
         Thread waiter = new Thread(() -> got.add(g.tryAdmit()));
+        waiter.setDaemon(true);
         waiter.start();
         waitUntilQueued(g, 1);
         assertThat(got).as("still waiting").isEmpty();
@@ -128,6 +129,7 @@ class ChatAdmissionTest {
                 }
             });
             all.add(th);
+            th.setDaemon(true);
             th.start();
         }
         for (Thread th : all) {

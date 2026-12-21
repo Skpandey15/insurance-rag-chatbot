@@ -128,6 +128,7 @@ class ChatAdmissionHttpTest {
                     statuses.add(-1);
                 }
             });
+            t.setDaemon(true);
             t.start();
             return t;
         }
@@ -214,6 +215,7 @@ class ChatAdmissionHttpTest {
                 }
             });
             all.add(th);
+            th.setDaemon(true);
             th.start();
         }
         for (Thread th : all) {
