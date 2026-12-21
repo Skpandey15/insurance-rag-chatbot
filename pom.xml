@@ -51,6 +51,15 @@
       <artifactId>micrometer-registry-prometheus</artifactId>
     </dependency>
 
+    <!-- JWT signature verification and key handling (RS256 keys from the identity provider's JWKS URL, with caching and rotation). Approved
+         2026-12-21. No required transitive dependency: BouncyCastle and Tink are optional and NOT pulled in. Not in Spring Boot's version list,
+         so the version is pinned here; keep it current (it is a security component). -->
+    <dependency>
+      <groupId>com.nimbusds</groupId>
+      <artifactId>nimbus-jose-jwt</artifactId>
+      <version>10.11.1</version>
+    </dependency>
+
     <!-- In-process embedding model (all-MiniLM-L6-v2, 384 dims, runs on ONNX Runtime).
          No API key or network call needed to embed. Used only behind our Embedder interface. -->
     <dependency>

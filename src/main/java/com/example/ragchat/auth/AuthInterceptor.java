@@ -64,10 +64,22 @@ public class AuthInterceptor implements HandlerInterceptor {
         JwtVerifier.Result result = verifier.verify(value.substring(7), clock.get());
         if (!result.ok()) {
             log.info("Refused a request: token {}", result.failure());
+            if (result.failure() == JwtVerifier.Failure.KEY_UNAVAILABLE) {
+                return unavailable(res);   // the caller may be fine: do not tell a valid session to sign in again
+            }
             return refuse(res, true);
         }
         req.setAttribute(OWNER_ATTRIBUTE, result.caller().owner());
         return true;
+    }
+
+    /** The identity provider's keys could not be read (and none are cached): a server-side problem, so 503 and not 401. */
+    private static boolean unavailable(HttpServletResponse res) throws IOException {
+        res.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        res.setHeader("Retry-After", "5");
+        res.setContentType("application/json");
+        res.getWriter().write("{\"error\":\"Sign-in is temporarily unavailable. Please try again in a moment.\"}");
+        return false;
     }
 
     private static boolean refuse(HttpServletResponse res, boolean tokenPresented) throws IOException {

@@ -99,6 +99,10 @@ app:
       algorithm: HS256      # HS256 (shared secret) | RS256 (the identity provider's RSA public key). The token cannot choose
       hmac-secret: ""       # HS256: at least 32 bytes.            env: APP_AUTH_JWT_HMACSECRET
       public-key: ""        # RS256: PEM, BEGIN PUBLIC KEY.        env: APP_AUTH_JWT_PUBLICKEY
+      jwks-url: ""          # RS256, instead of public-key: where the identity provider publishes its keys (https). Keys are cached and re-read on rotation.
+                            #                                      env: APP_AUTH_JWT_JWKSURL
+      jwks-cache-seconds: 900         # use a fetched key set this long before reading it again
+      jwks-min-refresh-seconds: 30    # never read it more often than this, however many tokens name an unknown key id
       issuer: ""            # required value of the iss claim (empty = not checked; set it)
       audience: ""          # required member of the aud claim (empty = not checked; set it)
       clock-skew-seconds: 30
