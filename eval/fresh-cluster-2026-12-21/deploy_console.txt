@@ -1,0 +1,154 @@
+==> Target: context=k3d-platform namespace=rag-chatbot
+==> Building image rag-chatbot:local
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            Install the buildx component to build images with BuildKit:
+            https://docs.docker.com/go/buildx/
+
+Sending build context to Docker daemon  25.24MB
+Step 1/17 : FROM maven:3.10.2-eclipse-temurin-27 AS build
+3.10.2-eclipse-temurin-27: Pulling from library/maven
+8d072f670a2e: Pulling fs layer
+4f4fb700ef54: Pulling fs layer
+d9711e48cf8a: Pulling fs layer
+cb456b7bdd30: Pulling fs layer
+3659b3ac891a: Pulling fs layer
+40b3f9c048cc: Pulling fs layer
+01283f89c438: Pulling fs layer
+0202a5e3d304: Pulling fs layer
+1dc58e7d4220: Pulling fs layer
+ba7e19b8d70c: Pulling fs layer
+8d072f670a2e: Download complete
+4f4fb700ef54: Download complete
+cb456b7bdd30: Download complete
+0202a5e3d304: Download complete
+f57387fa50b8: Download complete
+ba7e19b8d70c: Download complete
+baf09ea4f638: Download complete
+3659b3ac891a: Download complete
+1dc58e7d4220: Download complete
+d9711e48cf8a: Download complete
+cb456b7bdd30: Pull complete
+d9711e48cf8a: Pull complete
+40b3f9c048cc: Download complete
+3659b3ac891a: Pull complete
+4f4fb700ef54: Pull complete
+0202a5e3d304: Pull complete
+40b3f9c048cc: Pull complete
+01283f89c438: Download complete
+8d072f670a2e: Pull complete
+ba7e19b8d70c: Pull complete
+1dc58e7d4220: Pull complete
+01283f89c438: Pull complete
+Digest: sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f
+Status: Downloaded newer image for maven:3.10.2-eclipse-temurin-27
+ ---> f290c21ed5f8
+Step 2/17 : WORKDIR /build
+ ---> Running in 2409a5f5937c
+ ---> Removed intermediate container 2409a5f5937c
+ ---> 4a949e55b83a
+Step 3/17 : COPY pom.xml .
+ ---> 579b260b1077
+Step 4/17 : RUN mvn -B -ntp -q dependency:go-offline          # own layer: re-downloaded only when pom.xml changes
+ ---> Running in c2fa304fa219
+ ---> Removed intermediate container c2fa304fa219
+ ---> ec96e5a967c2
+Step 5/17 : COPY src ./src
+ ---> 805e162dbcc6
+Step 6/17 : RUN mvn -B -ntp -q -DskipTests package  && cp target/insurance-rag-chatbot-*.jar app.jar
+ ---> Running in f2245f177d0d
+ ---> Removed intermediate container f2245f177d0d
+ ---> 98f9132c1a72
+Step 7/17 : FROM eclipse-temurin:25-jre
+25-jre: Pulling from library/eclipse-temurin
+3a5b74788493: Pulling fs layer
+012fcb208ff9: Pulling fs layer
+7f4aebd3f852: Pulling fs layer
+4f4fb700ef54: Pulling fs layer
+4f4fb700ef54: Already exists
+3a5b74788493: Download complete
+012fcb208ff9: Download complete
+012fcb208ff9: Pull complete
+c43db4756386: Download complete
+7f4aebd3f852: Download complete
+7fe34e8035f5: Download complete
+4f4fb700ef54: Pull complete
+3a5b74788493: Pull complete
+7f4aebd3f852: Pull complete
+Digest: sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+Status: Downloaded newer image for eclipse-temurin:25-jre
+ ---> daac5882d913
+Step 8/17 : RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app
+ ---> Running in 801fde407c23
+useradd warning: app's uid 10001 is greater than SYS_UID_MAX 999
+ ---> Removed intermediate container 801fde407c23
+ ---> 4b65a44c71fc
+Step 9/17 : WORKDIR /app
+ ---> Running in dcacbe9184a7
+ ---> Removed intermediate container dcacbe9184a7
+ ---> 6a83412f5f40
+Step 10/17 : COPY --from=build /build/app.jar app.jar
+ ---> 6336d38f5d8d
+Step 11/17 : COPY data ./data
+ ---> 9b57e6441b13
+Step 12/17 : COPY eval ./eval
+ ---> 5916f78733eb
+Step 13/17 : COPY models ./models
+ ---> 79c707dd48a9
+Step 14/17 : USER 10001
+ ---> Running in 2321acdb8218
+ ---> Removed intermediate container 2321acdb8218
+ ---> 32b8b46db087
+Step 15/17 : ENV SERVER_ADDRESS=0.0.0.0     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60 --enable-native-access=ALL-UNNAMED"
+ ---> Running in 71a32326afcb
+ ---> Removed intermediate container 71a32326afcb
+ ---> adc74f7b6a46
+Step 16/17 : EXPOSE 8765
+ ---> Running in 0c8f4df78689
+ ---> Removed intermediate container 0c8f4df78689
+ ---> 3c44ac522c36
+Step 17/17 : ENTRYPOINT ["java", "-jar", "app.jar"]
+ ---> Running in 5706f5dd6ff5
+ ---> Removed intermediate container 5706f5dd6ff5
+ ---> 45880e66e4f4
+Successfully built 45880e66e4f4
+Successfully tagged rag-chatbot:local
+==> Loading rag-chatbot:local into k3d cluster 'platform'
+INFO[0000] Importing image(s) into cluster 'platform'   
+INFO[0000] Saving 1 image(s) from runtime...            
+INFO[0002] Importing images into nodes...               
+INFO[0002] Importing images from tarball '/k3d/images/k3d-platform-images-20261221141046.tar' into node 'k3d-platform-server-0'... 
+INFO[0006] Removing the tarball(s) from image volume... 
+INFO[0007] Removing k3d-tools node...                   
+INFO[0007] Successfully imported image(s)               
+INFO[0007] Successfully imported 1 image(s) into 1 cluster(s) 
+==> Applying manifests
+namespace/rag-chatbot created
+    creating secret rag-chatbot-secrets with random values (never printed)
+service/postgres created
+statefulset.apps/postgres created
+service/rag-chatbot created
+deployment.apps/rag-chatbot created
+poddisruptionbudget.policy/rag-chatbot created
+networkpolicy.networking.k8s.io/postgres-only-from-app created
+ingress.networking.k8s.io/rag-chatbot created
+ingress.networking.k8s.io/rag-chatbot-api created
+middleware.traefik.io/gateway-ratelimit created
+==> Waiting for rollout
+Waiting for 1 pods to be ready...
+partitioned roll out complete: 1 new pods have been updated...
+Waiting for deployment "rag-chatbot" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "rag-chatbot" rollout to finish: 1 of 2 updated replicas are available...
+deployment "rag-chatbot" successfully rolled out
+
+Deployed through the cluster's existing Traefik ingress (host rag.demo.localhost). Open:
+  http://rag.demo.localhost:18081
+(*.localhost resolves to 127.0.0.1 by itself; no /etc/hosts edit and no port-forward needed.)
+
+Admin calls are NOT routed through the ingress (only the chat UI, /v1/chat* and /v1/feedback are). Reach them
+through a port-forward, with the token:
+  kubectl --context k3d-platform -n rag-chatbot port-forward deploy/rag-chatbot 18765:8765 &
+  TOKEN=$(kubectl --context k3d-platform -n rag-chatbot get secret rag-chatbot-secrets -o jsonpath='{.data.admin-token}' | base64 -d)
+  curl -H "X-Admin-Token: $TOKEN" http://127.0.0.1:18765/v1/admin/eval.txt
+
+Remove everything:  kubectl --context k3d-platform delete namespace rag-chatbot
+deploy exit=0
