@@ -1,0 +1,32 @@
+PASS C1 two pods Running and Ready  [[['rag-chatbot-64fd657dd6-8xrj2', 'Running', 'true'], ['rag-chatbot-64fd657dd6-f4zvc', 'Running', 'true']]]
+PASS C2 PodDisruptionBudget present (minAvailable 1, one disruption allowed)  [1 1]
+PASS C3 the chat UI is served through the ingress  [status=200]
+PASS C4 /v1/admin/stats is NOT reachable through the ingress  [status=404]
+PASS C4 /v1/admin/eval.txt is NOT reachable through the ingress  [status=404]
+PASS C4 /healthz is NOT reachable through the ingress  [status=404]
+PASS C4 /readyz is NOT reachable through the ingress  [status=404]
+PASS C5 POST /v1/admin/reindex is NOT reachable through the ingress  [status=404]
+PASS C6a admin without the token is refused (401)  [status=401]
+PASS C6b golden eval run inside the cluster image: 0 unexpected failures  [Passed             : 89/106 (84%) | Unexpected failures: 0   (known gaps, tracked: 17)]
+PASS C7a a follow-up on the OTHER pod resolves from stored history (4 trials, both directions)  [4/4]
+PASS C7b a second pointer in the same conversation still finds the original question (chained follow-up)  [status=200 cites='auto insurance - california > collision coverage auto insurance - california > c']
+PASS C7c the shared session row holds state, product and all turns  [CA|auto|6]
+PASS C8a the conversation survived losing the pod that held its first question  [5 of 5 follow-ups resolved from stored history]
+PASS C8b no request failed while one pod was gone (the other pod served)  [6 requests, all 200; replacement ready after 13s]
+PASS C8c the deployment replaced it (2 pods Ready)  [['bjjtg', 'f4zvc']]
+FAIL C9a while another session holds the indexing lock, reindex is skipped  [status=0 errors=[]]
+FAIL C9b once the lock holder is gone, reindex runs again (documents unchanged)  [after 90s report=<urlopen error [Errno 61] Connection refused>]
+FAIL C11 the upgrade added the 4 retention indexes to the populated database and kept its rows  [indexes=4 messages=152]
+FAIL C12 the purge endpoint works in the cluster and deletes nothing that is younger than the period  [status=0 reply=<urlopen error [Errno 61] Connection refused> messages 152->152]
+PASS C13 a feedback comment sent through the ingress is stored redacted  [Call me on [PHONE] or [EMAIL], my SSN is [SSN], policy [ID] - wrong answer]
+(waiting 70 s so the earlier requests are forgiven before the rate-limit test)
+PASS C10a burst through the ingress: some answered, then 429 with Retry-After  [200s=10 429s=70 retry-after=2]
+PASS C10b forging X-Forwarded-For does not buy a fresh allowance (at least 6 of 8 refused)  [statuses=[429, 429, 429, 429, 429, 429, 429, 429]]
+PASS C10c the UI page itself is never rate limited  [status=200]
+
+SUMMARY: 20/24 passed
+  FAILED: C9a while another session holds the indexing lock, reindex is skipped status=0 errors=[]
+  FAILED: C9b once the lock holder is gone, reindex runs again (documents unchanged) after 90s report=<urlopen error [Errno 61] Connection refused>
+  FAILED: C11 the upgrade added the 4 retention indexes to the populated database and kept its rows indexes=4 messages=152
+  FAILED: C12 the purge endpoint works in the cluster and deletes nothing that is younger than the period status=0 reply=<urlopen error [Errno 61] Connection refused> messages 152->152
+verify exit=1

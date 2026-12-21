@@ -210,6 +210,19 @@ def main():
               f"statuses other than 200: {bad}" if bad else f"{len(statuses)} requests, all 200; replacement ready after {time.time() - t0:.0f}s")
         check("C8c the deployment replaced it (2 pods Ready)", len([p for p in pods() if p[1] == "Running" and p[2] == "true"]) == 2, str([p[0][-5:] for p in pods()]))
 
+        # The admin port-forward (C6) is bound to ONE pod. C8 deletes names[0]; when that is the pod the forward is bound to (it
+        # depends on how Kubernetes happens to order the two pods after a rollout) the forward dies and every later admin call fails
+        # with "connection refused". Found 2026-12-21: C9a, C9b and C12 failed for exactly that reason on a fresh rollout and had
+        # passed on earlier runs only by luck of the ordering. Re-open it.
+        if pf.poll() is not None or http("GET", f"http://127.0.0.1:{PF_PORT}/healthz")[0] != 200:
+            pf.kill()
+            pf = subprocess.Popen(["kubectl", "--context", CTX, "-n", NS, "port-forward", "deploy/rag-chatbot", f"{PF_PORT}:8765"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(30):
+                if http("GET", f"http://127.0.0.1:{PF_PORT}/healthz")[0] == 200:
+                    break
+                time.sleep(1)
+
         # ---- C9 two replicas must not index at the same time
         lock = subprocess.Popen(["kubectl", "--context", CTX, "-n", NS, "exec", "postgres-0", "--", "psql", "-U", "rag", "-d", "ragchat",
                                  "-c", "select pg_advisory_lock(7301001); select pg_sleep(40);"],
