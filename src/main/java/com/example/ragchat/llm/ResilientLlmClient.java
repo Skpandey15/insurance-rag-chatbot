@@ -81,6 +81,13 @@ public class ResilientLlmClient implements LlmClient {
                 }
                 return result;
             } catch (RuntimeException e) {
+                if (wasInterrupted(e)) {
+                    // The request deadline cancelled this call (RequestDeadline interrupts the worker). That is not Claude
+                    // failing: do not count it against the breaker, and do not build a search-mode answer for a caller who
+                    // has already been told to try again.
+                    log.debug("Claude call cancelled by the request deadline");
+                    throw e;
+                }
                 breaker.recordFailure();
                 log.warn("Primary LLM failed ({}); falling back to search mode", e.toString());
                 if (streamedAnything.get()) {
@@ -91,6 +98,21 @@ public class ResilientLlmClient implements LlmClient {
             releaseSlot();
         }
         return fallback.generate(request, onToken).asDegraded();
+    }
+
+    /** True when the thread was interrupted, or the failure was caused by an interrupt (the driver may clear the flag). */
+    private static boolean wasInterrupted(Throwable e) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof InterruptedException
+                    || t instanceof java.io.InterruptedIOException
+                    || t instanceof java.nio.channels.ClosedByInterruptException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean acquireSlot() {

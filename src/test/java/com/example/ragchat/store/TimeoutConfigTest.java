@@ -49,7 +49,9 @@ class TimeoutConfigTest {
         int llmSeconds = Integer.parseInt(p.getProperty("app.llm.timeout-seconds"));
         int deadlineSeconds = Integer.parseInt(p.getProperty("app.timeouts.request-deadline-seconds"));
 
-        assertThat(lockMs).as("lock wait ends before the statement limit").isLessThanOrEqualTo(statementMs);
+        assertThat(lockMs).as("lock wait must end strictly before the statement limit").isLessThan(statementMs);
+        assertThat(socketSeconds * 1000L).as("the driver must not cut off batch work that Postgres still allows (found by review)")
+                .isGreaterThan(MaintenanceTimeouts.STATEMENT_MILLIS);
         assertThat(socketSeconds * 1000L).as("the driver backstop must not decide a normal case").isGreaterThan(statementMs);
         assertThat(deadlineSeconds).as("or every slow Claude answer is cut off").isGreaterThan(llmSeconds);
     }

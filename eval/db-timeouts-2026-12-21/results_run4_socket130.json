@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "check": "preflight: jar is the one just built",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "A: a fresh database boots, runs schema.sql and indexes every document (same chunk count as the dev database)",
+      "pass": true,
+      "detail": "scratch=70 dev=70"
+    },
+    {
+      "check": "A: no document failed to index (replaceDocument runs under SET LOCAL)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "A: a normal question is answered 200 with an answer",
+      "pass": true,
+      "detail": "0.06s"
+    },
+    {
+      "check": "A: golden eval unchanged",
+      "pass": true,
+      "detail": "status=200; Passed             : 89/106; Unexpected failures: 0; 1s"
+    },
+    {
+      "check": "A2: erasing a conversation survives a 65 s statement (socketTimeout=130 (the shipped setting))",
+      "pass": true,
+      "detail": "status=200 65.1s rows left=0 body={\"conversationId\":\"f0082ffd-7f7a-4cd5-9be3-452351d171b1\",\"messagesDeleted\":2,\"fe"
+    }
+  ],
+  "detail": {
+    "A_stats": "{\"activeDocuments\":9,\"activeChunks\":70,\"llm\":\"search-mode (no LLM)\"}",
+    "A_eval_tail": "  0.33  -      Can you explain what a catastrophe bond is?\nT19   NO_ANSWER NO_ANSWER  ok     -     0.28  0.20  -      What is the difference between term and whole life?\nT20   NO_ANSWER NO_ANSWER  ok     -     0.36  0.33  -4.2   How many people file claims each year?\n\nPassed             : 89/106 (84%)\nRetrieval hit@5     : 56/57 (98%)   MRR 0.939\nUnexpected failures: 0   (known gaps, tracked: 17)\n"
+  }
+}

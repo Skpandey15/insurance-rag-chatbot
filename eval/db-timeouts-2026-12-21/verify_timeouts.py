@@ -195,6 +195,23 @@ class App:
         return open(os.path.join(LOGS, f"app_{self.name}.log"), errors="replace").read()
 
 
+def long_batch(conv, label):
+    """LONG_BATCH mode: a batch statement that takes 65 s (longer than a 60 s driver socketTimeout, shorter than the 120 s
+    the batch work is allowed). The erase must finish, not be cut off by the driver."""
+    say(f"A2. a 65 s batch statement ({label})")
+    psql("CREATE OR REPLACE FUNCTION slow_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(65); RETURN NULL; END $$")
+    psql("DROP TRIGGER IF EXISTS slow_del ON messages")
+    psql("CREATE TRIGGER slow_del BEFORE DELETE ON messages FOR EACH STATEMENT EXECUTE FUNCTION slow_fn()")
+    try:
+        s, _, body, el = http("DELETE", f"/v1/admin/conversations/{conv}", timeout=150)
+        rc, left, _, _ = psql(f"select count(*) from messages where conv_id = '{conv}'")
+        check(f"A2: erasing a conversation survives a 65 s statement ({label})", s == 200 and left == "0" and el >= 64,
+              f"status={s} {el:.1f}s rows left={left} body={body[:80]}")
+    finally:
+        psql("DROP TRIGGER IF EXISTS slow_del ON messages")
+        psql("DROP FUNCTION IF EXISTS slow_fn()")
+
+
 # ------------------------------------------------------------------ scenarios
 def stall(name, label, n, status_ok, lo, hi, client_timeout, retry_after=True):
     """Lock `chunks`, send n concurrent chat requests, check each ends with a 503 inside [lo, hi] seconds."""
@@ -248,7 +265,8 @@ def main():
     try:
         # ---------------------------------------------------------------- A: fresh install under the new limits
         say("A. fresh database, default settings: schema.sql + indexing under the new limits")
-        app = App("A_default")
+        app = App("A_default" if not os.environ.get("LONG_BATCH") else "A2_long_batch",
+                  extra=os.environ.get("APP_EXTRA", "").split())
         app.start()
         print(f"   ready after {app.boot_seconds:.0f}s", flush=True)
         s, _, body, _ = http("GET", "/v1/admin/stats")
@@ -270,6 +288,9 @@ def main():
         check("A: golden eval unchanged", s == 200 and m and (m.group(1), m.group(2)) == ("89", "106") and u and u.group(1) == "0",
               f"status={s}; {m.group(0) if m else 'no result'}; {u.group(0) if u else ''}; {el:.0f}s")
         if os.environ.get("ONLY_EVAL"):
+            raise Done()
+        if os.environ.get("LONG_BATCH"):
+            long_batch(conv, os.environ["LONG_BATCH"])
             raise Done()
 
         say("A. batch work keeps the longer limit (a delete that takes 6 s, with statement_timeout at 5 s)")
@@ -369,7 +390,7 @@ def main():
     for label, ok, detail in RESULTS:
         print(("PASS  " if ok else "FAIL  ") + label)
     print(f"\n{len(RESULTS) - len(failed)} passed, {len(failed)} failed")
-    with open(os.path.join(HERE, "results.json"), "w") as f:
+    with open(os.path.join(HERE, os.environ.get("RESULTS_FILE", "results.json")), "w") as f:
         json.dump({"checks": [{"check": l, "pass": o, "detail": d} for l, o, d in RESULTS], "detail": DETAIL}, f, indent=2, default=str)
     sys.exit(1 if failed else 0)
 

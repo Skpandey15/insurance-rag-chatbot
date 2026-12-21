@@ -18,8 +18,10 @@ spring:
         # schema.sql sets its own and resets them.
         options: "-c statement_timeout=5000 -c lock_timeout=3000"
         connectTimeout: 3        # seconds to open a connection to the database
-        socketTimeout: 60        # seconds of silence before the driver gives up on a connection: the backstop for a database host that
-                                 # stops answering (statement_timeout cannot help then). Keep it above every other limit here
+        socketTimeout: 130       # seconds of silence before the driver gives up on a connection: the backstop for a database host that
+                                 # stops answering (statement_timeout cannot help then). Must stay above the longest limit Postgres
+                                 # is told to enforce (the 120 s of batch work and schema.sql), or the driver cuts those off first.
+                                 # Chat requests are bounded far sooner by the request deadline, which closes the socket itself.
         tcpKeepAlive: true
   sql:
     init:

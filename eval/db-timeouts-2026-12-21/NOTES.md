@@ -1,8 +1,9 @@
 # Database timeouts and request deadline (2026-12-21)
 
-**Status: implemented, unit-tested (233 tests) and run against a real Postgres 2026-12-21 (30 of 30 checks in run 2). NOT deployed
+**Status: implemented, unit-tested (235 tests) and run against a real Postgres 2026-12-21 (30 of 30 checks on the final build, run 5). NOT deployed
 to the k3d cluster, which still runs the previous build.** The first live run found a real bug (a lock timeout became a 500); it is
-described under "What the live run found" and was fixed before run 2. Both runs are kept here (console output and `results*.json` are committed; the raw application logs, `logs/` and
+described under "What the live run found" and was fixed before run 2. The PR review then found a second mistake of mine
+(`socketTimeout` below the 120 s batch limit), see "Review of PR 13". Every run is kept here (`run1_before_fix`, `run2`, `run3_control_socket60`, `run4_socket130`, `run5_final`; console output and `results*.json` are committed; the raw application logs, `logs/` and
 `logs_run1_before_fix/`, are excluded by the repo's `*.log` rule and exist only on the machine that ran them).
 
 ## Why
@@ -17,7 +18,7 @@ hung instead of answering "try again".
 |---|---|---|
 | Lock wait | Postgres, `-c lock_timeout=3000` on every pooled connection | 3 s |
 | Statement | Postgres, `-c statement_timeout=5000` | 5 s |
-| Silent database host | pgjdbc `socketTimeout=60`, `connectTimeout=3`, `tcpKeepAlive=true` | 60 s |
+| Silent database host | pgjdbc `socketTimeout=130` (first version: 60, see "Review of PR 13"), `connectTimeout=3`, `tcpKeepAlive=true` | 130 s |
 | Whole chat request | `RequestDeadline` (`app.timeouts.request-deadline-seconds`) | 45 s, must exceed `app.llm.timeout-seconds` (30) |
 
 * The request runs on its own virtual thread; the caller gets a 503 + `Retry-After: 5` at the deadline (`/v1/chat/sync`) or an
@@ -31,7 +32,7 @@ hung instead of answering "try again".
 
 ## What was run before the live run (unit level)
 
-1. **Full suite: 228 tests, 0 failures at that point** (207 before; 21 new; 233 after the fix below): `RequestDeadlineTest` (7), `TimeoutConfigTest` (6),
+1. **Full suite: 228 tests, 0 failures at that point** (207 before; 21 new; 233 after the lock-timeout fix, 235 after the review fixes below): `RequestDeadlineTest` (7), `TimeoutConfigTest` (6),
    `TimeoutWiringTest` (3), `ChatServiceCancellationTest` (3), two more in `ApiExceptionHandlerTest`; `RetentionServiceReportTest` only
    needed its constructor call updated.
 2. **The key assumption was tested, not assumed:** `RequestDeadlineTest.aReadBlockedOnASilentServerIsAbortedWhenTheDeadlinePasses`
@@ -116,6 +117,22 @@ real and are kept.**
   recorded here.
 * The first suspicion about S7 in the pre-registered table below turned out to be right.
 
+## Review of PR 13 (Sourcery, 10 findings, 2026-12-21)
+
+I read each against the code instead of merging past it. Fixed three, documented the rest with the reason.
+
+| Finding | Verdict | What I did |
+|---|---|---|
+| `socketTimeout` 60 s is below the 120 s batch allowance, so the driver cuts batch work off first | **Right, and a mistake of mine**: I wrote "batch work gets 120 s" and only tested 6 s statements | `socketTimeout` is now 130 s (must exceed the longest limit Postgres is told to enforce); `TimeoutConfigTest` asserts it against `MaintenanceTimeouts.STATEMENT_MILLIS` (fails when set back to 60: checked). **Live A/B, one 65 s statement:** with 60 the erase failed (`SocketTimeoutException: Read timed out`, SQLSTATE 08006; `run3_control_socket60.txt`); with 130 it finished, 200 after 65.1 s, 0 rows left (`run4_socket130.txt`) |
+| A deadline-cancelled Claude call counts against the circuit breaker | **Right, narrow** (the interrupt has to land during the Claude call, i.e. after 15 s or more spent elsewhere) | `ResilientLlmClient` rethrows without recording a failure or building a fallback answer when the thread was interrupted or the failure was caused by an interrupt. Two new tests; both fail with the fix removed (checked) |
+| `lock_timeout == statement_timeout` would pass the ordering test | Right (`isLessThanOrEqualTo`) | Strict `isLessThan` |
+| Timed-out turn can still be stored (the deadline lands after the last `checkNotCancelled`) | **Right, small window, not fixed.** A caller can see 503 and a retry then appends the question again. A fix means one atomic save that a cancelled worker cannot commit, a larger change | Recorded under "Known limits" |
+| Erase removes the live session before the database delete, so a lock-timeout failure leaves session gone, rows still there | Real but harmless in effect: the call fails with 503, is idempotent, and a retry finishes the job; removing the session first also keeps a concurrent request from re-saving a conversation while its rows are deleted (my reading of the order in `AdminController`; not tested) | No change |
+| `schema.sql` `ALTER TABLE ... IF NOT EXISTS` takes an exclusive lock on every start | Already found (S7) and recorded; fix = a migration tool, a separate decision | No change |
+| Deadline not greater than the Claude timeout only warns | Intended: a startup warning, tested in `TimeoutWiringTest`; 0 means "off" and must stay legal | No change |
+| `session.setContext` runs before the cancellation check, so a timed-out request leaves its profile context | True, harmless: it is the context the client sent, and a retry sends it again | No change |
+| Two "subprocess without a static string" warnings on `verify_timeouts.py` | False positives: argument lists (no shell) built from constants and the script's own fixed paths, a developer-run script | No change |
+
 ## Not run
 
 * **S6 as a separate psql check** (`schema.sql` through `psql` with `PGOPTIONS`, then `SHOW statement_timeout` in the same session)
@@ -146,6 +163,8 @@ Planned scenarios, written before running, so the result cannot be fitted to the
 
 ## Known limits
 
+* A request can still save its turn if the deadline lands just after the last cancellation check: the caller gets a 503 and a retry
+  appends the question again. Closing it needs one atomic save that a cancelled worker cannot commit.
 * Interrupting cannot stop work that only computes (the embedding model); it finishes in the background and its result is dropped.
 * The streaming endpoint cannot return a 503 status (the response is already 200 by then); it ends with an `error` event.
 * `/v1/feedback` has no request deadline of its own; the database limits bound it (about 3 s to get a connection plus 5 s).
