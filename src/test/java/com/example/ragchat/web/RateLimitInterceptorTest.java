@@ -11,7 +11,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitInterceptorTest {
 
     private static LimitsProperties limits(int perMinute, int burst, boolean trustXff, boolean exemptLoopback) {
-        return new LimitsProperties(perMinute, burst, trustXff, exemptLoopback, 100, 8, 1500, 0);
+        return new LimitsProperties(perMinute, burst, trustXff, exemptLoopback, 100, 8, 1500, 0, 8, 250, 1);
     }
 
     private static MockHttpServletRequest post(String remote) {

@@ -17,6 +17,12 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param llmQueueWaitMillis     how long an extra request waits for a free slot before it gets search mode instead
  * @param dailyTokenBudget       input + output tokens per UTC day, per instance; once spent every answer is search
  *                               mode until the next day; 0 = no limit
+ * @param maxConcurrentChats     chat requests being answered at once, per instance (admission limit, see ChatAdmission). The
+ *                               answer is CPU-bound (embedding + cross-encoder), so more in flight than the CPUs can run only adds
+ *                               waiting; a request over the limit waits {@code chatQueueWaitMillis} and is then refused with
+ *                               HTTP 429 before any work is done. 0 = no limit
+ * @param chatQueueWaitMillis    how long a chat request waits for a free slot before it is refused with 429
+ * @param chatRetryAfterSeconds  the {@code Retry-After} value (whole seconds, at least 1) sent with that 429
  */
 @ConfigurationProperties(prefix = "app.limits")
 public record LimitsProperties(
@@ -27,4 +33,7 @@ public record LimitsProperties(
         @DefaultValue("10000") int maxSessions,
         @DefaultValue("8") int maxConcurrentLlmCalls,
         @DefaultValue("1500") int llmQueueWaitMillis,
-        @DefaultValue("2000000") long dailyTokenBudget) {}
+        @DefaultValue("2000000") long dailyTokenBudget,
+        @DefaultValue("8") int maxConcurrentChats,
+        @DefaultValue("250") int chatQueueWaitMillis,
+        @DefaultValue("1") int chatRetryAfterSeconds) {}

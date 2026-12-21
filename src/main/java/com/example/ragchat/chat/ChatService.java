@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -100,6 +101,7 @@ public class ChatService {
         }
     }
 
+    private final LongAdder turnsNotStored = new LongAdder();
     private final AppProperties.Chat chatCfg;
     private final PiiRedactor pii;
     private final IntentGuard guard;
@@ -130,6 +132,11 @@ public class ChatService {
 
     public String llmName() {
         return llm.name();
+    }
+
+    /** Answers given since the start whose turn could not be stored (see {@link ChatResult#stored()}); for the operator's stats. */
+    public long turnsNotStored() {
+        return turnsNotStored.sum();
     }
 
     // ------------------------------------------------------------------ decide (no LLM involved)
@@ -293,11 +300,16 @@ public class ChatService {
         if (plan.decision() != Decision.INJECTION && FollowUpQuery.standsAlone(plan.safeQuestion())) {
             session.pinSubject(plan.safeQuestion());
         }
-        saveSession(convId, session);
-        persist(result, plan, state, product, owner);
-        log.info("chat decision={} model={} confidence={} latencyMs={} degraded={}",
+        // Both writes are attempted even when the first fails: the conversation log is worth having without the session state.
+        boolean sessionSaved = saveSession(convId, session);
+        boolean logged = persist(result, plan, state, product, owner);
+        if (!(sessionSaved && logged)) {
+            result = result.notStored();
+            turnsNotStored.increment();
+        }
+        log.info("chat decision={} model={} confidence={} latencyMs={} degraded={} stored={}",
                 result.decision(), result.model(), String.format("%.2f", result.confidence()),
-                result.latencyMs(), result.degraded());
+                result.latencyMs(), result.degraded(), result.stored());
         return result;
     }
 
@@ -347,12 +359,35 @@ public class ChatService {
         return id.toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** A failed save must not turn a good answer into an error: the next turn just loses its history. */
-    private void saveSession(String convId, Session session) {
+    /**
+     * Saves the conversation state. Returns false (after logging at ERROR) when it could not be saved.
+     *
+     * <p><b>Why a failed save does not turn the answer into a 503</b> (decided 2026-12-22 after the load test found 57 turns
+     * answered 200 and never stored, with only a WARN in the log):
+     * <ul>
+     *   <li><b>The two writes are not one transaction.</b> The session row and the conversation-log rows are separate statements.
+     *       If one succeeded and the other failed, a 503 would be "answered 503 although the turn is stored": the exact case
+     *       {@link CommitGate} exists to prevent, because the retry would find the question already in the history. Once the
+     *       commit switch is taken the caller must get the reply of the turn that was stored, so a failure after it is reported,
+     *       not thrown.
+     *   <li><b>The answer already exists.</b> Withholding a finished answer wastes its cost (about 1 cent with Claude, paid again
+     *       on the retry), and the streaming endpoint has already sent the tokens, so it could not retract them anyway.
+     *   <li><b>The window is narrow.</b> A database that is down fails the request at its first read, before any work. Only a
+     *       failure between that read and the save reaches here, and the admission limit now keeps that from being caused by
+     *       overload.
+     * </ul>
+     * What replaces silence: the result carries {@code stored=false} (the page tells the customer that a follow-up may not
+     * remember this answer), every failure is logged at ERROR with the conversation and message ids, and
+     * {@link #turnsNotStored()} counts them for the stats endpoint.
+     */
+    private boolean saveSession(String convId, Session session) {
         try {
             sessions.save(convId, session);
+            return true;
         } catch (RuntimeException e) {
-            log.warn("Could not save the conversation state: {}", e.toString());
+            log.error("Turn NOT stored: could not save the conversation state of {} (a follow-up may lose its context): {}",
+                    convId, e.toString());
+            return false;
         }
     }
 
@@ -424,7 +459,8 @@ public class ChatService {
         };
     }
 
-    private void persist(ChatResult r, Plan plan, String state, String product, String owner) {
+    /** Writes the conversation log. Returns false (after logging at ERROR) when it could not be written; never throws. */
+    private boolean persist(ChatResult r, Plan plan, String state, String product, String owner) {
         try {
             conversations.ensureConversation(r.conversationId(), state, product, owner);
             conversations.saveMessage(
@@ -434,9 +470,12 @@ public class ChatService {
             conversations.saveMessage(
                     r.messageId(), r.conversationId(), "assistant", r.answer(), chunkIds,
                     r.decision(), r.model(), r.inputTokens(), r.outputTokens(), r.latencyMs());
+            return true;
         } catch (RuntimeException e) {
-            // Logging must never break the customer's answer.
-            log.warn("Could not persist conversation log: {}", e.toString());
+            // The log must not break the customer's answer (see saveSession), but the gap must not be silent either.
+            log.error("Turn NOT stored: could not write the conversation log for message {} of {} (feedback on it cannot be recorded): {}",
+                    r.messageId(), r.conversationId(), e.toString());
+            return false;
         }
     }
 

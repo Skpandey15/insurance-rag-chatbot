@@ -10,6 +10,14 @@ spring:
     username: rag           # local dev container only (see README)
     password: rag
     hikari:
+      # Connections per instance (it was the unset default, 10, until 2026-12-22). Decided from eval/load-test-2026-12-21: a chat
+      # request uses one connection at a time (no transaction spans its statements: session read, two searches, session write, log
+      # writes), so the most admitted chat work can hold is app.limits.max-concurrent-chats (8). On top of that: indexing and the
+      # retention purge each hold a lock connection AND a transaction connection (2 + 2 = 4), and /readyz, feedback and the admin
+      # endpoints need a few more. 8 + 4 + 4 = 16, so admitted work never waits for a connection. Do not raise max-concurrent-chats
+      # without raising this (AdmissionConfigTest checks it).
+      # Cost: every instance keeps 16 connections open; Postgres allows 100 by default, so about 5 instances.
+      maximum-pool-size: 16
       connection-timeout: 3000   # fail fast (default 30s) so a database outage gives a quick 503, not a 30s hang
       data-source-properties:    # driver settings; every pooled connection gets them
         # Limits Postgres itself enforces, even when this process is stuck. A normal query takes milliseconds, so 5 s is generous;
@@ -47,6 +55,17 @@ app:
     max-concurrent-llm-calls: 8   # per instance; extra requests wait llm-queue-wait-millis, then get search mode
     llm-queue-wait-millis: 1500
     daily-token-budget: 2000000   # input + output tokens per UTC day per instance; spent = search mode. 0 = off
+    # Admission limit on /v1/chat and /v1/chat/sync (ChatAdmission): past it a request waits chat-queue-wait-millis, then gets
+    # 429 + Retry-After before any work is done. Sized from eval/load-test-2026-12-21 (JVM that saw 4 CPUs, search mode):
+    # throughput stops growing at 4 answers in flight (124/s at 4, 127 at 8, 129 at 16) and p95 grows with the number in
+    # flight (54 ms at 4, 107 ms at 8, 196 ms at 16, 1.06 s at 64). 8 = two per CPU: the same throughput as 4, a little slack for
+    # the database round trips, p95 about 0.1 s. Re-derive when the pod's CPU count changes (about two per CPU). In Claude mode
+    # a request also waits for the model, so the right number is higher: NOT measured. 0 = off.
+    max-concurrent-chats: 8
+    # The queue drains at about 127 answers a second, so 250 ms lets a burst of about 30 extra simultaneous requests through
+    # without a refusal, and caps what an answered request can have waited. Longer means fewer 429s and slower answers.
+    chat-queue-wait-millis: 250
+    chat-retry-after-seconds: 1   # whole seconds, at least 1; the Retry-After value of that 429
 
   timeouts:                 # see TimeoutProperties
     request-deadline-seconds: 45  # a chat request still running after this is stopped and answered 503 + Retry-After. Must exceed llm.timeout-seconds. 0 = off

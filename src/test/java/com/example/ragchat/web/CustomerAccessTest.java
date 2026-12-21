@@ -21,7 +21,7 @@ class CustomerAccessTest {
     private static List<MappedInterceptor> registered() {
         CustomerAccess access = new CustomerAccess(
                 new AuthProperties("off", new AuthProperties.Jwt("HS256", "", "", "", "", 30, 4096)),
-                new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0));
+                new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, 8, 250, 1));
         class Probe extends InterceptorRegistry {
             List<Object> all() {
                 return getInterceptors();

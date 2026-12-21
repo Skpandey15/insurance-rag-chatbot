@@ -86,6 +86,7 @@ function renderFinal(meta, r) {
   if (r.degraded) meta.append(badge('search mode: showing source passages', true));
   if (r.handoff) meta.append(badge('a licensed representative can help with this', true));
   if (!r.grounded) meta.append(badge('could not verify against sources', true));
+  if (r.stored === false) meta.append(badge('this answer could not be saved: if your next question refers to it, please repeat the details', true));
   meta.append(badge(r.latencyMs + ' ms'));
   if (r.citations && r.citations.length) {
     const ul = document.createElement('ul'); ul.className = 'sources';
