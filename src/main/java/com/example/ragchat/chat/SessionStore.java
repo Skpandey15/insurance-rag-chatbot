@@ -16,4 +16,12 @@ public interface SessionStore {
 
     /** Called after each exchange. In-memory stores hold the object already; shared stores write it out here. */
     default void save(String conversationId, Session session) {}
+
+    /** Forgets one conversation now (a customer's deletion request). */
+    default void remove(String conversationId) {}
+
+    /** Forgets every live conversation of one signed-in caller (an erasure request). Returns how many. */
+    default int removeByOwner(String owner) {
+        return 0;
+    }
 }

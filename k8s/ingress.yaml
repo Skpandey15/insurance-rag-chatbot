@@ -8,6 +8,14 @@
 #
 # SSE (/v1/chat/stream): Traefik does not buffer responses, so tokens stream
 # through as they are produced; no extra annotation is needed.
+#
+# Only what a customer needs is exposed. /v1/admin/**, /healthz and /readyz are NOT routed here, so they cannot be
+# reached from outside the cluster at all (operators use `kubectl port-forward`). A path that is not listed gets the
+# ingress controller's own 404 and never reaches the app.
+#
+# Two Ingress objects, so the rate limit applies to the API and never to the page itself.
+---
+# 1. The chat page: no rate limit.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -18,11 +26,41 @@ spec:
   rules:
     - host: rag.demo.localhost
       http:
-        # Only what a customer needs is exposed. /v1/admin/**, /healthz and /readyz are NOT routed here, so they
-        # cannot be reached from outside the cluster at all (operators use `kubectl port-forward`). A path that is
-        # not listed gets the ingress controller's own 404, and never reaches the app.
         paths:
           - { path: /,             pathType: Exact,  backend: { service: { name: rag-chatbot, port: { name: http } } } }
           - { path: /index.html,   pathType: Exact,  backend: { service: { name: rag-chatbot, port: { name: http } } } }
+---
+# 2. The API: rate limited at the gateway, per client, ACROSS ALL PODS (the app's own limit counts per pod, so with N
+#    replicas it alone allows up to N times the setting). The app's limit stays as a second line of defence.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rag-chatbot-api
+  namespace: rag-chatbot
+  annotations:
+    # <namespace>-<middleware name>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: rag-chatbot-gateway-ratelimit@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: rag.demo.localhost
+      http:
+        paths:
           - { path: /v1/chat,      pathType: Prefix, backend: { service: { name: rag-chatbot, port: { name: http } } } }
           - { path: /v1/feedback,  pathType: Exact,  backend: { service: { name: rag-chatbot, port: { name: http } } } }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: gateway-ratelimit
+  namespace: rag-chatbot
+spec:
+  rateLimit:
+    average: 30        # sustained requests per client ...
+    period: 1m         # ... per minute
+    burst: 10          # a client may send this many at once before the sustained rate applies
+    sourceCriterion:
+      ipStrategy:
+        depth: 0       # the connection's own address; X-Forwarded-For is NOT trusted here. Behind another proxy or a cloud
+                       # load balancer, set this to the number of trusted proxies in front of Traefik, or the limit sees
+                       # every customer as the same address.

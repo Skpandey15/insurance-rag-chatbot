@@ -45,6 +45,10 @@ spec:
             - { name: APP_LIMITS_TRUSTFORWARDEDFOR, value: "true" }
             - name: APP_ADMIN_TOKEN
               valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: admin-token } }
+            # Caller authentication is OFF in this cluster (there is no identity provider). To turn it on, only after EVERY pod
+            # runs this image (an older pod has no authentication at all): APP_AUTH_MODE=jwt, the key from a Secret
+            # (APP_AUTH_JWT_HMACSECRET, or APP_AUTH_JWT_PUBLICKEY with APP_AUTH_JWT_ALGORITHM=RS256), and set
+            # APP_AUTH_JWT_ISSUER and APP_AUTH_JWT_AUDIENCE. See README, "Caller authentication".
             # Optional: create this secret yourself to turn on Claude answers (otherwise the app runs in search mode).
             - name: ANTHROPIC_API_KEY
               valueFrom: { secretKeyRef: { name: anthropic-api-key, key: ANTHROPIC_API_KEY, optional: true } }

@@ -100,7 +100,7 @@ function renderFinal(meta, r) {
   for (const [label, rating] of [['\u{1F44D}', 1], ['\u{1F44E}', -1]]) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
     b.onclick = async () => {
-      await fetch('/v1/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      await fetch('/v1/feedback', { method: 'POST', headers: await authHeaders(),
         body: JSON.stringify({ messageId: r.messageId, rating }) });
       fb.textContent = 'Thanks for the feedback.';
     };
@@ -123,6 +123,18 @@ function handleEvent(raw, ui) {
   else if (name === 'error') { ui.bubble.textContent = payload.message; }
 }
 
+// When the service requires sign-in (app.auth.mode=jwt), the page that embeds this chat defines
+//   window.RAG_CHAT_TOKEN_PROVIDER = async () => '<a current bearer token from your identity provider>';
+// This page never sees a password and never stores a token; it asks the provider for one on every request.
+async function authHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  if (typeof window.RAG_CHAT_TOKEN_PROVIDER === 'function') {
+    const t = await window.RAG_CHAT_TOKEN_PROVIDER();
+    if (t) h['Authorization'] = 'Bearer ' + t;
+  }
+  return h;
+}
+
 async function ask(text) {
   addMsg('user', text);
   const ui = addMsg('bot', '');
@@ -132,10 +144,15 @@ async function ask(text) {
     context: { state: document.getElementById('state').value || null, product: document.getElementById('product').value || null }
   };
   try {
-    const res = await fetch('/v1/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch('/v1/chat', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(body) });
     if (!res.ok || !res.body) {
       // 429 (too many requests) and 503 (busy / temporarily unavailable) carry a customer-safe message.
-      let msg = 'Request failed (' + res.status + ').';
+      // The gateway's own refusals are plain text (no JSON), so give the common ones a friendly default.
+      let msg = res.status === 401 ? 'Please sign in to use the chat.'
+              : res.status === 403 ? 'This conversation belongs to another user. Start a new one.'
+              : res.status === 429 ? 'You are sending messages too quickly. Please wait a few seconds and try again.'
+              : res.status === 503 ? 'The service is busy right now. Please try again in a moment.'
+              : 'Request failed (' + res.status + ').';
       try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* not JSON: keep the generic text */ }
       ui.bubble.textContent = msg;
       return;

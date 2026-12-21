@@ -1,5 +1,6 @@
 package com.example.ragchat.web;
 
+import com.example.ragchat.chat.ConversationAccessException;
 import com.example.ragchat.chat.SessionLimitException;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -27,6 +28,12 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> databaseUnavailable(RuntimeException e) {
         log.warn("Database unavailable: {}", e.toString());
         return unavailable("The service is temporarily unavailable. Please try again in a few seconds.", 5);
+    }
+
+    /** Signed in, but this conversation belongs to someone else. */
+    @ExceptionHandler(ConversationAccessException.class)
+    public ResponseEntity<Map<String, String>> notYours(ConversationAccessException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
     }
 
     /** Too many live conversations: refuse new ones rather than run out of memory. */

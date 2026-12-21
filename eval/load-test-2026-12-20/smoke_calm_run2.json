@@ -1,0 +1,89 @@
+{
+ "machine": {
+  "cpu": "Apple M5 Pro",
+  "logical_cpus": 15,
+  "memory_gb": 24,
+  "os": "macOS-27.2.1-arm64-arm-64bit",
+  "java": "openjdk version \"27\" 2026-09-15",
+  "load_avg_before": [
+   8.56,
+   6.67,
+   5.2
+  ],
+  "load_avg_after": [
+   9.08,
+   7.02,
+   5.39
+  ]
+ },
+ "levels": [
+  {
+   "level": "sync",
+   "workers": 2,
+   "seconds": 5.0,
+   "requests": 502,
+   "req_per_s": 100.3,
+   "ok_per_s": 100.3,
+   "ok_pct": 100.0,
+   "p50_ms": 20,
+   "p95_ms": 35,
+   "p99_ms": 47,
+   "max_ms": 62,
+   "ttfb_p50_ms": null,
+   "jvm_cores": 7.64,
+   "peak_rss_mb": 847,
+   "statuses": {
+    "200": 502
+   },
+   "decisions": {
+    "ANSWER": 437,
+    "NO_ANSWER": 65
+   },
+   "littles_law": 1.0
+  },
+  {
+   "level": "sse",
+   "workers": 2,
+   "seconds": 5.0,
+   "requests": 495,
+   "req_per_s": 99.0,
+   "ok_per_s": 99.0,
+   "ok_pct": 100.0,
+   "p50_ms": 21,
+   "p95_ms": 34,
+   "p99_ms": 43,
+   "max_ms": 47,
+   "ttfb_p50_ms": 17,
+   "jvm_cores": 7.78,
+   "peak_rss_mb": 846,
+   "statuses": {
+    "200": 495
+   },
+   "decisions": {
+    "ANSWER": 425,
+    "NO_ANSWER": 70
+   },
+   "littles_law": 1.0
+  }
+ ],
+ "workdir": "/var/folders/6x/jq0wvzr96m5b6dgbps8s02nr0000gn/T/loadtest-la85lub_",
+ "chunks_indexed": "70",
+ "recovery": {
+  "readyz": 200,
+  "ok_of_20": 20,
+  "p50_ms": 9,
+  "baseline_p50_ms_at_1_worker": null
+ },
+ "db_connections_after": "active=1, idle=10",
+ "rows_written": "5048|1074|1074",
+ "gc": {
+  "pauses": 22,
+  "full_gcs": 0,
+  "total_pause_ms": 33,
+  "max_pause_ms": 4
+ },
+ "log": {
+  "lines_with_error": 0,
+  "top": []
+ }
+}

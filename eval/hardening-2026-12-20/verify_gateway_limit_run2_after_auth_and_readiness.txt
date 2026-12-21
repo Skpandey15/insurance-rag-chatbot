@@ -1,0 +1,21 @@
+FAIL G1 the rate-limit middleware exists (30 per minute, burst 10)  [average=30 burst=]
+FAIL G2 only the API ingress uses it, the page does not  [api='' ui='']
+(waiting 30 s so the client's bucket is full again)
+(ingress was down; waited 20 s for it)
+FAIL G3 over one minute a client gets about 40 requests through (burst 10 + 30/min), not about 80 (two per-pod buckets)  [sent=32 allowed=13 gateway-refused=15 connection-errors=4]
+PASS G4 the limiting is done by the gateway: no pod's own limiter ever had to answer 429  [app-429s=0]
+     a gateway refusal looks like: status 429, headers ['Connection', 'Content-Length', 'Date', 'Retry-After', 'X-Retry-In'], body 'Too Many Requests'
+FAIL G5 forging X-Forwarded-For does not buy a fresh allowance (8 forged requests, at least 6 refused)  [refused=0 of 8, statuses=[200, 200, 200, 200, 200, 200, 200, 200]]
+FAIL G6 the chat page itself is never limited, even while the API bucket is empty  [200s=33/40]
+FAIL G7 /v1/feedback is limited too (its own bucket): the gateway refuses some of a burst of 40  [gateway-429s=0 statuses=[0]]
+(ingress was down; waited 8 s for it)
+PASS G8 after a pause the same client can chat again  [status=200]
+
+SUMMARY: 2/8 passed
+  FAILED: G1 the rate-limit middleware exists (30 per minute, burst 10) average=30 burst=
+  FAILED: G2 only the API ingress uses it, the page does not api='' ui=''
+  FAILED: G3 over one minute a client gets about 40 requests through (burst 10 + 30/min), not about 80 (two per-pod buckets) sent=32 allowed=13 gateway-refused=15 connection-errors=4
+  FAILED: G5 forging X-Forwarded-For does not buy a fresh allowance (8 forged requests, at least 6 refused) refused=0 of 8, statuses=[200, 200, 200, 200, 200, 200, 200, 200]
+  FAILED: G6 the chat page itself is never limited, even while the API bucket is empty 200s=33/40
+  FAILED: G7 /v1/feedback is limited too (its own bucket): the gateway refuses some of a burst of 40 gateway-429s=0 statuses=[0]
+exit=1

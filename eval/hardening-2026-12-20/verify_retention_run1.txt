@@ -1,0 +1,20 @@
+PASS R0 seed is as designed  [(14, 4, 8)]
+PASS R1 purge deleted exactly the expired rows (10 messages, 3 feedback, 5 conversations)  [{'ran': True, 'messagesDeleted': 10, 'feedbackDeleted': 3, 'conversationsDeleted': 5}]
+PASS R2 only recent data is left (4 messages, 1 feedback, 3 conversations)  [(4, 1, 3)]
+PASS R3 the right messages survived (the day-29 one kept, the day-31 one gone, recent kept)  [['edge-29', 'mixed-new', 'recent-m1', 'recent-m2']]
+PASS R4 an old conversation with a recent message is kept; empty old ones are gone  [['edge', 'mixed', 'recent']]
+PASS R5 feedback on a recent message survives
+PASS R6 a second run deletes nothing  [{'ran': True, 'messagesDeleted': 0, 'feedbackDeleted': 0, 'conversationsDeleted': 0}]
+PASS R7 while another instance holds the purge lock, this one skips (ran=false)  [{'ran': False}]
+PASS R8 once the lock is free it runs again  [{'ran': True, 'messagesDeleted': 0, 'feedbackDeleted': 0, 'conversationsDeleted': 0}]
+PASS R9 a real chat request works and its messages are stored  [200]
+PASS R10 the stored feedback comment is redacted  [Call me on [PHONE] or [EMAIL], my SSN is [SSN], policy [ID] - wrong answer]
+PASS R11 erasing a conversation removes its messages, feedback, record and live session  [before-session=1 after=('0', '0', '0', '0') reply={'conversationId': 'a9d8107d-0697-4962-8400-2477ebbac9dc', 'messagesDeleted': 2, 'feedbackDeleted': 1, 'conversationsDeleted': 1}]
+PASS R12 a malformed id is refused (400) and deletes nothing  [status=400]
+PASS R13 an unknown valid id is a harmless no-op (zeros)  [{'conversationId': '00000000-0000-4000-8000-000000000000', 'messagesDeleted': 0, 'feedbackDeleted': 0, 'conversationsDeleted': 0}]
+PASS R14 another conversation is not touched by the erase
+PASS R15 the scheduled job purged by itself, with nobody calling it  [(4, 1, 3)]
+PASS R16 the purge is logged with counts (and the log carries no message text)
+PASS R17 with message-days=0 nothing is deleted (neither by the schedule nor by the endpoint)  [(14, 4, 8)]
+
+SUMMARY: 18/18 passed
