@@ -102,4 +102,32 @@ class FeedbackControllerTest {
                 .isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(repository.comments).isEmpty();
     }
+
+    @Test
+    void aHugeCommentIsCutBeforeItReachesTheRedactorSoTheWorkStaysBounded() {
+        java.util.concurrent.atomic.AtomicInteger handed = new java.util.concurrent.atomic.AtomicInteger();
+        PiiRedactor spy = new PiiRedactor() {
+            @Override
+            public String redact(String text) {
+                handed.set(text.length());
+                return super.redact(text);
+            }
+        };
+        var c = new FeedbackController(repository, spy);
+
+        var res = c.feedback(new FeedbackController.FeedbackRequest("m1", -1, "born" + " ".repeat(3_000_000) + "x"), null);
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(handed.get()).as("characters given to the redactor").isEqualTo(5_000);
+        assertThat(repository.comments.get(repository.comments.size() - 1)).hasSizeLessThanOrEqualTo(500);
+    }
+
+    @Test
+    void aCommentThatShrinksTheMostWhenRedactedStillFillsTheKeptTextFromBeforeTheCut() {
+        // An address is the biggest shrink (about 30 characters become "[ADDRESS]"). 5,000 characters of them still leave over 1,000
+        // after redaction, so the 500 that are stored never reach the cut and no half-cut address can end up in them.
+        String address = "1 Main St, Austin, TX 78701 ";
+        String saved = stored(address.repeat(5_000 / address.length() + 50));
+        assertThat(saved).hasSize(500).doesNotContain("Main").doesNotContain("78701").contains("[ADDRESS]");
+    }
 }

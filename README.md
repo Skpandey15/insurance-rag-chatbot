@@ -305,7 +305,7 @@ holds a long lock, and uses the database clock so replicas agree. `app.retention
 a **placeholder**: the real period is a decision for the insurer's legal and compliance people. Redaction catches SSNs, card
 numbers, emails, phone numbers, policy/claim numbers, dates of birth (only after a birth word such as "born" or "DOB") and
 US-style street addresses and PO boxes, by pattern. It does **not** catch people's names (that needs an NER model), addresses in other
-formats, or a date of birth with no birth word before it.
+formats, or a date of birth with no birth word before it. Redaction takes time proportional to the text (a bug that made it quadratic, found 2026-12-21, is fixed and tested: `eval/redactor-cost-2026-12-21/NOTES.md`), and a feedback comment is cut at 5,000 characters before it is redacted.
 
 A deletion request is handled by `DELETE /v1/admin/conversations/{id}` (operator, behind the admin token). It needs the
 conversation id. A person who was not signed in has no identity in the data, so "all conversations of this person" cannot be found;

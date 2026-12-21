@@ -17,7 +17,13 @@ public class PiiRedactor {
 
     private static final Pattern SSN = Pattern.compile("\\b\\d{3}-\\d{2}-\\d{4}\\b");
     private static final Pattern CARD = Pattern.compile("(?<!\\d)(?:\\d[ -]?){13,16}(?!\\d)");
-    private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+    // The local part is limited to 64 characters (RFC 5321's maximum) and matched possessively. That is for COST, not for what matches in
+    // real mail: without a limit the engine tried every start position inside a long run of letters, digits or dots, ran to the end of the
+    // run each time and found no "@": quadratic (a 40,000-character comment took 5 s, 80,000 took 26 s; found 2026-12-21). A lookbehind
+    // ("a match can only begin where the run begins") also fixes the cost but would skip an address glued to the end of the previous match
+    // ("a@b.cc-d@e.ff"), which this does not; PiiRedactorCostTest compares both against the old pattern. A local part longer than 64
+    // characters is not a valid address; the last 64 of it are still redacted.
+    private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]{1,64}+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
     // "policy 12345678", "policy number is AB-123456", "claim #998877" - must contain a digit to avoid
     // redacting ordinary words ("policy coverage").
     private static final Pattern POLICY_OR_CLAIM_ID = Pattern.compile(
@@ -31,9 +37,11 @@ public class PiiRedactor {
             + "|\\d{4}-\\d{1,2}-\\d{1,2}"                                                          // 1985-03-04
             + "|" + MONTH + "\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}"                            // March 4, 1985
             + "|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?" + MONTH + "\\.?,?\\s+\\d{4})";              // 4th of March 1985
+    // (Separator written as \\s*(?:[:=(-]\\s*)? and not as \\s*[:=(-]?\\s*: the same text matches, but the second form can split a run of
+    // spaces between its two \\s* in every possible way, which was quadratic: "born" + 40,000 spaces took 33 s.)
     // A date is only treated as a birth date when a birth word leads into it ("born on", "DOB:", "date of birth is").
     private static final Pattern DOB = Pattern.compile("(?i)\\b((?:d\\.?o\\.?b\\.?|date\\s+of\\s+birth|birth\\s?date|birthday|born)"
-            + "(?:\\s+(?:is|was|on|falls|the)){0,3}\\s*[:=(-]?\\s*)" + DATE + "\\b");   // "birthday is on", "date of birth was on the"
+            + "(?:\\s+(?:is|was|on|falls|the)){0,3}\\s*(?:[:=(-]\\s*)?)" + DATE + "\\b");   // "birthday is on", "date of birth was on the"
 
     // "123 Main Street", "4500 N. Oak Ave Apt 12", optionally followed by ", Springfield, IL 62704". The words between the number
     // and the street word must not be everyday words ("30 days after the Court order" is not an address).
