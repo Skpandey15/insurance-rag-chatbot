@@ -554,10 +554,14 @@ ends. **1000 ms (chosen by the owner, shipped):** nothing is refused up to 64 wo
 **250 ms (the alternative):** refusals start at about 30 callers (0.7 % at 32) and are 44 % at 64, with p95 0.35 s throughout.
 Answers per second at 32 and 64 workers were 8 to 15 % lower than the old run with 250 ms (noise or a cost of shedding: not
 established), and about the old value with 1000 ms. Both settings need the agreed p95 this step still lacks. **The "agreed p95 at the expected peak with headroom"
-    half of this step is still open**, and the sizing is for one laptop JVM that saw 4 CPUs: **not measured:** the pod's own CPU,
+    half of this step is still open**, and the sizing is for one laptop JVM that saw 4 CPUs: **cluster bursts are recorded** (`eval/redeploy-overload-2026-12-21/`: one pod, 256 callers from the Mac through a
+    port-forward; the first run, with questions I did not keep, refused 50.5 % at 127 answers a second, the saved script `burst.py` with its
+    four questions refused 0.2 % at 267 a second, and in both runs the server's counters equal what the callers counted. **The refused share
+    is not a constant of the gate:** it depends on how long an answer takes against the 1 s wait); **not measured:** the pod's own CPU (not sampled),
     Claude mode (the slot is held during the Claude call, so 8 is probably too low there), autoscaling, an open-loop arrival
-    process, clients that honour `Retry-After`, two pods against Postgres, indexing or the purge during a load. To repeat it:
-    `LOADTEST_K3D_CONTEXT=k3d-platform` plus a port-forward to `postgres-0` on 5433 (see the notes), or the `rag-pg` container, then
+    process, clients that honour `Retry-After`, two pods against Postgres, indexing or the purge during a load. To repeat the cluster burst:
+    `python3 -I eval/redeploy-overload-2026-12-21/burst.py 256 20` (starts and stops its own port-forward to one pod of `k3d-platform`). To repeat
+    the laptop run: `LOADTEST_K3D_CONTEXT=k3d-platform` plus a port-forward to `postgres-0` on 5433 (see the notes), or the `rag-pg` container, then
     `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
 13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
     tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
