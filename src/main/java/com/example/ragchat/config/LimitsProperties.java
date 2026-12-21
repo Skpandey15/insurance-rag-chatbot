@@ -20,8 +20,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param maxConcurrentChats     chat requests being answered at once, per instance (admission limit, see ChatAdmission). The
  *                               answer is CPU-bound (embedding + cross-encoder), so more in flight than the CPUs can run only adds
  *                               waiting; a request over the limit waits {@code chatQueueWaitMillis} and is then refused with
- *                               HTTP 429 before any work is done. 0 = no limit
- * @param chatQueueWaitMillis    how long a chat request waits for a free slot before it is refused with 429
+ *                               HTTP 429 before any work is done. 0 = no limit; a negative number is refused at startup (it
+ *                               would otherwise be read as "no limit" and switch the protection off without anyone meaning to)
+ * @param chatQueueWaitMillis    how long a chat request waits for a free slot before it is refused with 429 (default 1000, chosen by
+ *                               the owner after the 250 ms / 1000 ms comparison in eval/load-test-2026-12-22/NOTES.md)
  * @param chatRetryAfterSeconds  the {@code Retry-After} value (whole seconds, at least 1) sent with that 429
  */
 @ConfigurationProperties(prefix = "app.limits")
@@ -35,5 +37,15 @@ public record LimitsProperties(
         @DefaultValue("1500") int llmQueueWaitMillis,
         @DefaultValue("2000000") long dailyTokenBudget,
         @DefaultValue("8") int maxConcurrentChats,
-        @DefaultValue("250") int chatQueueWaitMillis,
-        @DefaultValue("1") int chatRetryAfterSeconds) {}
+        @DefaultValue("1000") int chatQueueWaitMillis,
+        @DefaultValue("1") int chatRetryAfterSeconds) {
+
+    /** Fails the start (the binder reports it under {@code app.limits}) instead of letting a typo turn the admission limit off. */
+    public LimitsProperties {
+        if (maxConcurrentChats < 0) {
+            throw new IllegalArgumentException("app.limits.max-concurrent-chats is " + maxConcurrentChats
+                    + ": use 0 to switch the chat admission limit off, or a positive number of chat requests answered at once."
+                    + " A negative number is refused rather than read as 'off', so a mistake cannot remove the protection silently.");
+        }
+    }
+}

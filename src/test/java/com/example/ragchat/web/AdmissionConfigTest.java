@@ -1,17 +1,24 @@
 package com.example.ragchat.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.ragchat.config.LimitsProperties;
 import com.zaxxer.hikari.HikariDataSource;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
 
 /**
@@ -61,6 +68,13 @@ class AdmissionConfigTest {
     }
 
     @Test
+    void theWaitTheOwnerChoseIsTheWaitThatShips() {
+        // 2026-12-22: chosen after the measured 250 ms / 1000 ms comparison (eval/load-test-2026-12-22/NOTES.md). Changing it is a
+        // policy decision about how many callers see a 429 against how long an answered one may wait: change this line on purpose.
+        assertThat(limits(yml()).chatQueueWaitMillis()).isEqualTo(1_000);
+    }
+
+    @Test
     void thePoolIsLargerThanTheAdmissionLimitPlusTheBackgroundJobsSoAdmittedWorkNeverWaitsForAConnection() {
         Properties p = yml();
         int pool = Integer.parseInt(p.getProperty("spring.datasource.hikari.maximum-pool-size"));
@@ -88,5 +102,62 @@ class AdmissionConfigTest {
         assertThat(unstarted).containsKey("maximumPoolSize").doesNotContainKey("active");
 
         assertThat(AdminController.poolSnapshot(Mockito.mock(DataSource.class))).isEmpty();
+    }
+
+    // ---- a negative limit must not silently switch the protection off -------------------------------------------------------
+
+    @Configuration
+    @EnableConfigurationProperties(LimitsProperties.class)
+    static class LimitsOnly {}
+
+    @Test
+    void aNegativeAdmissionLimitStopsTheApplicationFromStartingAndNamesTheSetting() {
+        new ApplicationContextRunner().withUserConfiguration(LimitsOnly.class)
+                .withPropertyValues("app.limits.max-concurrent-chats=-1")
+                .run(context -> {
+                    assertThat(context).as("the context must fail to start, not start with the gate off").hasFailed();
+                    Throwable root = context.getStartupFailure();
+                    while (root.getCause() != null) {
+                        root = root.getCause();
+                    }
+                    assertThat(root).isInstanceOf(IllegalArgumentException.class)
+                            .hasMessageContaining("app.limits.max-concurrent-chats")
+                            .hasMessageContaining("-1")
+                            .hasMessageContaining("0 to switch");
+                });
+    }
+
+    @Test
+    void anyNegativeValueIsRefusedWhereverTheRecordIsBuiltNotOnlyWhenBoundFromAFile() {
+        for (int bad : new int[] {-1, -8, Integer.MIN_VALUE}) {
+            assertThatThrownBy(() -> new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, bad, 1000, 1))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("app.limits.max-concurrent-chats");
+        }
+    }
+
+    @Test
+    void zeroKeepsItsDocumentedMeaningNoLimitAndStartsNormally() {
+        Properties p = new Properties();
+        p.setProperty("app.limits.max-concurrent-chats", "0");
+        LimitsProperties zero = limits(p);
+        assertThat(zero.maxConcurrentChats()).isZero();
+
+        ChatAdmission off = new ChatAdmission(zero);
+        List<ChatAdmission.Permit> held = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            Optional<ChatAdmission.Permit> permit = off.tryAdmit();
+            assertThat(permit).as("with 0 = no limit, request %d is admitted although 199 others are still held", i).isPresent();
+            held.add(permit.get());
+        }
+        assertThat(off.shedTotal()).isZero();
+        held.forEach(ChatAdmission.Permit::release);
+    }
+
+    @Test
+    void aPositiveLimitIsStillAccepted() {
+        Properties p = new Properties();
+        p.setProperty("app.limits.max-concurrent-chats", "3");
+        assertThat(limits(p).maxConcurrentChats()).isEqualTo(3);
     }
 }
