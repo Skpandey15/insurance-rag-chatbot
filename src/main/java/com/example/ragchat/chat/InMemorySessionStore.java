@@ -44,6 +44,18 @@ public class InMemorySessionStore implements SessionStore {
         return sessions.computeIfAbsent(conversationId, id -> new Session());
     }
 
+    @Override
+    public void remove(String conversationId) {
+        sessions.remove(conversationId);
+    }
+
+    @Override
+    public int removeByOwner(String owner) {
+        int before = sessions.size();
+        sessions.values().removeIf(s -> owner.equals(s.owner()));
+        return before - sessions.size();
+    }
+
     int size() {
         return sessions.size();
     }

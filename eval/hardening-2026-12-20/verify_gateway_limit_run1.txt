@@ -1,0 +1,13 @@
+PASS G1 the rate-limit middleware exists (30 per minute, burst 10)  [average=30 burst=10]
+PASS G2 only the API ingress uses it, the page does not  [api='rag-chatbot-gateway-ratelimit@kubernetescrd' ui='']
+(waiting 30 s so the client's bucket is full again)
+PASS G3 over one minute a client gets about 40 requests through (burst 10 + 30/min), not about 80 (two per-pod buckets)  [sent=232 allowed=42 gateway-refused=190 connection-errors=0]
+PASS G4 the limiting is done by the gateway: no pod's own limiter ever had to answer 429  [app-429s=0]
+     a gateway refusal looks like: status 429, headers ['Connection', 'Content-Length', 'Date', 'Retry-After', 'X-Retry-In'], body 'Too Many Requests'
+PASS G5 forging X-Forwarded-For does not buy a fresh allowance (8 forged requests, at least 6 refused)  [refused=7 of 8, statuses=[200, 429, 429, 429, 429, 429, 429, 429]]
+PASS G6 the chat page itself is never limited, even while the API bucket is empty  [200s=40/40]
+PASS G7 /v1/feedback is limited too (its own bucket): the gateway refuses some of a burst of 40  [gateway-429s=19 statuses=[400, 429]]
+(ingress was down; waited 19 s for it)
+PASS G8 after a pause the same client can chat again  [status=200]
+
+SUMMARY: 8/8 passed

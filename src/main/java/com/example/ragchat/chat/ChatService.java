@@ -135,6 +135,11 @@ public class ChatService {
     // ------------------------------------------------------------------ decide (no LLM involved)
 
     public Plan plan(String rawQuestion, String state, String product, List<Turn> history) {
+        return plan(rawQuestion, state, product, history, null);
+    }
+
+    /** @param pinnedSubject the session's pinned subject (see {@link FollowUpQuery}); null when there is none */
+    public Plan plan(String rawQuestion, String state, String product, List<Turn> history, String pinnedSubject) {
         String safe = pii.redact(rawQuestion.strip());
         Intent intent = guard.classify(safe);
         switch (intent) {
@@ -147,13 +152,13 @@ public class ChatService {
             default:
                 break;
         }
-        String searchQuery = buildSearchQuery(safe, history);
+        String searchQuery = buildSearchQuery(safe, history, pinnedSubject);
         Attempt chosen = attempt(searchQuery, state, product);
 
         // A short follow-up with a topic of its own was searched alone. Take a second look with the earlier question
         // borrowed: if the topic alone was too thin to pass the gate, use that; if it passed, add the other search's best
         // sources so context the customer assumed (the product, "my belongings") is not lost.
-        Optional<String> alternative = FollowUpQuery.borrowedAlternative(safe, history);
+        Optional<String> alternative = FollowUpQuery.borrowedAlternative(safe, history, pinnedSubject);
         if (alternative.isPresent()) {
             Attempt second = attempt(alternative.get(), state, product);
             if (!chosen.verdict().answerable() && second.verdict().answerable()) {
@@ -213,6 +218,10 @@ public class ChatService {
         return FollowUpQuery.build(question, history);
     }
 
+    static String buildSearchQuery(String question, List<Turn> history, String pinnedSubject) {
+        return FollowUpQuery.build(question, history, pinnedSubject);
+    }
+
     /**
      * Past answers carry citation numbers like [2] that pointed at THAT turn's sources. The new turn numbers its sources
      * again from [1], so leaving the old markers in the history confuses the model (live run: it "corrected" an earlier
@@ -227,6 +236,15 @@ public class ChatService {
     // ------------------------------------------------------------------ run
 
     public ChatResult chat(ChatRequest req, Consumer<String> onToken) {
+        return chat(req, null, onToken);
+    }
+
+    /**
+     * @param owner the signed-in caller's opaque id (see JwtVerifier#ownerOf), or null when authentication is off. When
+     *              set, a new conversation is bound to it and an existing one may only be continued by the same caller.
+     * @throws ConversationAccessException when the conversation belongs to someone else (or to nobody)
+     */
+    public ChatResult chat(ChatRequest req, String owner, Consumer<String> onToken) {
         long started = System.nanoTime();
         if (req == null || req.message() == null || req.message().isBlank()) {
             throw new IllegalArgumentException("message is required");
@@ -238,6 +256,9 @@ public class ChatService {
 
         String convId = resolveConversationId(req.conversationId());
         Session session = sessions.getOrCreate(convId);
+        if (owner != null) {
+            bindOwner(session, convId, owner, req.conversationId() != null && !req.conversationId().isBlank(), conversations::findOwner);
+        }
         if (req.context() != null) {
             session.setContext(req.context().state(), req.context().product());
         }
@@ -247,7 +268,7 @@ public class ChatService {
         String product = scope.product();
         List<Turn> history = session.recentTurns(chatCfg.historyTurns() * 2);
 
-        Plan plan = plan(question, state, product, history);
+        Plan plan = plan(question, state, product, history, session.subject());
         String messageId = UUID.randomUUID().toString();
         ChatResult result;
 
@@ -264,8 +285,13 @@ public class ChatService {
         }
 
         session.addExchange(plan.safeQuestion(), result.answer());
+        // Remember what this conversation is about, so a long run of pointer follow-ups does not lose it when the question
+        // leaves the history window. A prompt-injection attempt is not a subject worth borrowing.
+        if (plan.decision() != Decision.INJECTION && FollowUpQuery.standsAlone(plan.safeQuestion())) {
+            session.pinSubject(plan.safeQuestion());
+        }
         saveSession(convId, session);
-        persist(result, plan, state, product);
+        persist(result, plan, state, product, owner);
         log.info("chat decision={} model={} confidence={} latencyMs={} degraded={}",
                 result.decision(), result.model(), String.format("%.2f", result.confidence()),
                 result.latencyMs(), result.degraded());
@@ -273,10 +299,41 @@ public class ChatService {
     }
 
     /**
+     * Binds a new conversation to its caller, or checks that the caller owns the existing one. The rules, fail closed:
+     * <ul>
+     *   <li>the session already has an owner: it must be this caller;
+     *   <li>no owner but it already has turns: opened while authentication was off, so nobody can claim it now;
+     *   <li>new, and the client supplied the id: the id may still be in the conversation log from an expired session, so the log's
+     *       owner must match too (otherwise a caller could append to someone else's log by quoting an old id);
+     *   <li>otherwise (new, id issued by us just now): claim it.
+     * </ul>
+     */
+    static void bindOwner(Session session, String convId, String owner, boolean clientSuppliedId,
+            java.util.function.Function<String, Optional<ConversationRepository.OwnerRef>> logLookup) {
+        String existing = session.owner();
+        if (existing != null) {
+            if (!existing.equals(owner)) {
+                throw new ConversationAccessException();
+            }
+            return;
+        }
+        if (session.hasTurns()) {
+            throw new ConversationAccessException();
+        }
+        if (clientSuppliedId) {
+            Optional<ConversationRepository.OwnerRef> row = logLookup.apply(convId);
+            if (row.isPresent() && !owner.equals(row.get().owner())) {
+                throw new ConversationAccessException();
+            }
+        }
+        session.claim(owner);
+    }
+
+    /**
      * The client may send back only an id this server issued (a UUID). Anything else is refused, so a caller cannot
      * make up ids to fill the session table, guess at someone else's, or write arbitrary text into the log.
      */
-    static String resolveConversationId(String supplied) {
+    public static String resolveConversationId(String supplied) {
         if (supplied == null || supplied.isBlank()) {
             return UUID.randomUUID().toString();
         }
@@ -363,9 +420,9 @@ public class ChatService {
         };
     }
 
-    private void persist(ChatResult r, Plan plan, String state, String product) {
+    private void persist(ChatResult r, Plan plan, String state, String product, String owner) {
         try {
-            conversations.ensureConversation(r.conversationId(), state, product);
+            conversations.ensureConversation(r.conversationId(), state, product, owner);
             conversations.saveMessage(
                     r.messageId() + "-q", r.conversationId(), "user", plan.safeQuestion(),
                     null, plan.decision().name(), null, 0, 0, 0);

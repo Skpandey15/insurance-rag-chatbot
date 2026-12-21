@@ -86,4 +86,13 @@ class ChatServiceHelpersTest {
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
+
+    @Test
+    void theSearchQueryBorrowsThePinnedSubjectWhenTheWindowHasLostIt() {
+        List<Turn> pointersOnly = List.of(
+                new Turn("user", "What is its deductible range?"),
+                new Turn("assistant", "The same options apply [1]."));
+        assertThat(ChatService.buildSearchQuery("How long does it take?", pointersOnly, "What deductible options do I have for collision?"))
+                .isEqualTo("What deductible options do I have for collision? How long does it take?");
+    }
 }

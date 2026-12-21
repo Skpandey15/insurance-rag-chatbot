@@ -113,4 +113,72 @@ class FollowUpQueryTest {
                 new Turn("assistant", "Which one do you mean?"));
         assertThat(FollowUpQuery.build("How much?", onlyPointers)).isEqualTo("What about it? How much?");
     }
+
+    // ---------------------------------------------------------------- the pinned subject (survives the history window)
+
+    private static final String COLLISION = "What deductible options do I have for collision coverage?";
+
+    /** The window as the app sees it after a long run of pointers: only pointers and answers, the original question is gone. */
+    private static List<Turn> windowOfPointers(int exchanges) {
+        List<Turn> turns = new java.util.ArrayList<>();
+        for (int i = 0; i < exchanges; i++) {
+            turns.add(new Turn("user", "What is its deductible range?"));
+            turns.add(new Turn("assistant", "The same options apply."));
+        }
+        return turns;
+    }
+
+    @org.junit.jupiter.api.Test
+    void withoutAPinnedSubjectALongRunOfPointersLosesTheTopic() {
+        // The old behaviour, kept as a test so the next change cannot hide it: the window holds only pointers, so the best the
+        // rule can borrow is the previous pointer.
+        assertThat(FollowUpQuery.build("What is its deductible range?", windowOfPointers(6)))
+                .isEqualTo("What is its deductible range? What is its deductible range?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aPinnedSubjectIsBorrowedWhenTheWindowHoldsOnlyPointers() {
+        assertThat(FollowUpQuery.build("What is its deductible range?", windowOfPointers(6), COLLISION))
+                .isEqualTo(COLLISION + " What is its deductible range?");
+        assertThat(FollowUpQuery.borrowedAlternative("What about rental cars?", windowOfPointers(6), COLLISION))
+                .contains(COLLISION + " What about rental cars?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aStandAloneQuestionStillInTheWindowBeatsTheOlderPinnedSubject() {
+        List<Turn> window = List.of(
+                new Turn("user", "What about rental cars?"),
+                new Turn("assistant", "It pays up to $40 a day."),
+                new Turn("user", "How long does it last?"),
+                new Turn("assistant", "30 days."));
+        assertThat(FollowUpQuery.build("How much?", window, COLLISION)).isEqualTo("What about rental cars? How much?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aPinnedSubjectWorksEvenWhenTheHistoryIsEmpty() {
+        assertThat(FollowUpQuery.build("How long does it take?", List.of(), COLLISION)).isEqualTo(COLLISION + " How long does it take?");
+        assertThat(FollowUpQuery.build("How long does it take?", null, COLLISION)).isEqualTo(COLLISION + " How long does it take?");
+        assertThat(FollowUpQuery.build("How long does it take?", List.of(), null)).isEqualTo("How long does it take?");
+        assertThat(FollowUpQuery.build("How long does it take?", List.of(), "  ")).isEqualTo("How long does it take?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aQuestionWithItsOwnTopicIsNeverRewrittenEvenWithAPinnedSubject() {
+        assertThat(FollowUpQuery.build("What about rental cars?", windowOfPointers(6), COLLISION)).isEqualTo("What about rental cars?");
+    }
+
+    @org.junit.jupiter.api.Test
+    void aLongQuestionIsNeverRewrittenEvenWithAPinnedSubject() {
+        String longQuestion = "Does my homeowners policy cover damage caused by a burst pipe in the upstairs bathroom of my house";
+        assertThat(FollowUpQuery.build(longQuestion, windowOfPointers(6), COLLISION)).isEqualTo(longQuestion);
+    }
+
+    @org.junit.jupiter.api.Test
+    void whatCountsAsAStandAloneQuestion() {
+        assertThat(FollowUpQuery.standsAlone(COLLISION)).isTrue();                // long
+        assertThat(FollowUpQuery.standsAlone("What about rental cars?")).isTrue(); // short but its own topic
+        assertThat(FollowUpQuery.standsAlone("How long does it take?")).isFalse();  // points back
+        assertThat(FollowUpQuery.standsAlone("What about it?")).isFalse();
+        assertThat(FollowUpQuery.standsAlone("What about in Texas?")).isFalse();  // only a scope change
+    }
 }

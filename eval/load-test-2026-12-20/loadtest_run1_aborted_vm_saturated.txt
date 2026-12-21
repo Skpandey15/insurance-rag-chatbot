@@ -1,0 +1,9 @@
+questions: 57 answerable golden-set questions; level length 30 s
+machine: {"cpu": "Apple M5 Pro", "logical_cpus": 15, "memory_gb": 24, "os": "macOS-27.2.1-arm64-arm-64bit", "java": "openjdk version \"27\" 2026-09-15", "load_avg_before": [8.42, 6.95, 5.38]}
+ready after 4 s (includes indexing the documents)
+chunks in the index: 70
+   warm-up N=4      34.2 req/s  ok=100.0%  p50=   56 p95=  352 p99= 1100 max=1503 ms  jvm=2.76 cores  rss=832 MB  N/(X*R)=0.99  {200: 347} {'ANSWER': 308, 'NO_ANSWER': 39}
+      sync N=1       2.0 req/s  ok=100.0%  p50=  418 p95=  965 p99= 1435 max=1893 ms  jvm=0.24 cores  rss=831 MB  N/(X*R)=1.0  {200: 62} {'ANSWER': 51, 'NO_ANSWER': 11}
+      sync N=2       0.4 req/s  ok= 92.3%  p50= 1375 p95= 3382 p99= 4264 max=4264 ms  jvm=0.05 cores  rss=792 MB  N/(X*R)=0.98  {0: 2, 200: 24} {'ANSWER': 20, 'NO_ANSWER': 4}
+      sync N=4      74.0 req/s  ok=100.0%  p50=   48 p95=   92 p99=  123 max=1446 ms  jvm=5.96 cores  rss=763 MB  N/(X*R)=1.0  {200: 2222} {'ANSWER': 1920, 'NO_ANSWER': 302}
+      sync N=8    4298.5 req/s  ok=  1.3%  p50=   91 p95=  177 p99=  224 max=350 ms  jvm=-7.61 cores  rss=504 MB  N/(X*R)=1.0  {0: 127257, 200: 1672} {'ANSWER': 1443, 'NO_ANSWER': 229}
