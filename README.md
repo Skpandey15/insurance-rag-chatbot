@@ -243,12 +243,24 @@ usable again as soon as the lock was released; with every limit off the same req
 is unchanged (89/106, 0 unexpected), a fresh database boots and indexes all documents, and erase/retention still finish a 6 s
 statement. **The live run also found a bug the unit tests had missed:** Spring 7 does not map the lock-timeout SQLSTATE (55P03),
 so the first run answered with 500; it is now handled as 503 and covered by a test that goes through a real `JdbcTemplate`.
-**Not proven / not done:** the k3d cluster still runs the previous build; the 39 s stall of the load test was not re-measured on a
+**Not proven / not done:** the 39 s stall of the load test was not re-measured on a
 saturated VM; everything ran on JDK 27 locally (CI uses 21) and in search mode, not with real Claude calls. **Known weaknesses:** the
 deadline frees the caller, not the server (abandoned queries keep waiting in Postgres until its own limits end them, so keep the
-database limits on); and `schema.sql`'s `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` waits for an exclusive lock on every start even
-when the column exists, which is a risk for rolling updates on a busy database (a migration tool would remove it; not done).
+database limits on). Two weaknesses first recorded here were closed on 2026-12-21 (next paragraph).
 `idle_in_transaction_session_timeout` is deliberately not set: Spring does not translate its SQLSTATE (25P03), so it would surface as a 500.
+
+**Follow-up, 2026-12-21: two of those weaknesses closed.**
+(1) *Startup lock.* Measured against a real Postgres, not only the three `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` lines but also
+every `CREATE INDEX IF NOT EXISTS` waited behind any open write to its table even when the object existed (13 statements), and while
+they waited later requests queued behind them. They now run only when the column or index is missing, checked in the catalog first.
+Live: with one write held for 20 s the old script took 17.1 s and the new one 0.1 s; the same 66 catalog lines result; an older
+database is upgraded (`eval/schema-lock-2026-12-21/`). A first build of an index still takes its lock, and changing an existing column
+still needs a migration tool.
+(2) *Timed-out turn.* A request whose deadline fired just as it started saving could be answered 503 and still have its turn stored.
+`CommitGate` is now one atomic switch: either the deadline wins and nothing is saved, or the save wins and the deadline waits (up to
+10 s) so the caller gets the reply for the turn that was stored. Unit-tested, including 600 racing calls, and each test fails when the
+behaviour is broken on purpose; not forced live. Still not covered: a save stuck past 10 s because the database ignores its own
+statement timeout (`eval/hardening-2026-12-21/`).
 
 ### What is stored, and for how long
 
@@ -261,7 +273,9 @@ when the column exists, which is a risk for rolling updates on a busy database (
 The purge runs hourly on every replica; a Postgres lock lets only one run at a time. It deletes in batches of 5,000, so it never
 holds a long lock, and uses the database clock so replicas agree. `app.retention.message-days: 0` keeps everything. The 90 days is
 a **placeholder**: the real period is a decision for the insurer's legal and compliance people. Redaction catches SSNs, card
-numbers, emails, phone numbers and policy/claim numbers by pattern. It does **not** catch names, street addresses or dates of birth.
+numbers, emails, phone numbers, policy/claim numbers, dates of birth (only after a birth word such as "born" or "DOB") and
+US-style street addresses and PO boxes, by pattern. It does **not** catch people's names (that needs an NER model), addresses in other
+formats, or a date of birth with no birth word before it.
 
 A deletion request is handled by `DELETE /v1/admin/conversations/{id}` (operator, behind the admin token). It needs the
 conversation id. A person who was not signed in has no identity in the data, so "all conversations of this person" cannot be found;
@@ -376,7 +390,7 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (207 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
+Run the unit tests with `./mvnw test` (290 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
 fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
 rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification, conversation ownership, readiness).
 
@@ -457,7 +471,7 @@ with no status line is still open.
    backups and point-in-time recovery, and do one restore drill. *Done when:* a restore into a new instance passes the golden eval.
 9. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
    reviewed, rolled forward and rolled back.
-   **Status:** Open. The only change is that simultaneous first starts are now safe: `schema.sql` takes a Postgres advisory lock first and releases it last. There are still no versioned migrations.
+   **Status:** Open. Two changes only: simultaneous first starts are safe (`schema.sql` takes a Postgres advisory lock first and releases it last), and since 2026-12-21 a normal start no longer waits behind writes to a busy table (13 `ALTER TABLE`/`CREATE INDEX ... IF NOT EXISTS` statements took table locks even when nothing was missing; they now run only when the column or index is missing; `eval/schema-lock-2026-12-21/`). There are still no versioned migrations, so changing an existing column is not covered.
 10. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
    eval against it and promote only if it passes (blue/green). *Done when:* a deliberately bad document set is rejected by the gate.
    **Status:** Open. Indexing is now serialised across replicas with an advisory lock (checked: while the lock was held a reindex was skipped, and it ran again once the lock was free), but there is still no staged index.
@@ -500,8 +514,7 @@ with no status line is still open.
    the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
    job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
    the real retention period (legal's decision); who may read the log (today: anyone with database access; there is no
-   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names, addresses and dates of birth are
-   not redacted; backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
+   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are not redacted (dates of birth after a birth word, and US street addresses, are; by pattern, not measured on real data); backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
    real data.
 
 ### Phase 3: make the answers trustworthy
