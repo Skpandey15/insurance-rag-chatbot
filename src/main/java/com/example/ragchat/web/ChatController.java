@@ -1,6 +1,7 @@
 package com.example.ragchat.web;
 
 import com.example.ragchat.auth.AuthInterceptor;
+import com.example.ragchat.chat.ChatMetrics;
 import com.example.ragchat.chat.ChatRequest;
 import com.example.ragchat.chat.ChatResult;
 import com.example.ragchat.chat.ChatService;
@@ -10,6 +11,7 @@ import com.example.ragchat.chat.SessionLimitException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -31,10 +33,12 @@ public class ChatController {
 
     private final ChatService chatService;
     private final RequestDeadline deadline;
+    private final ChatMetrics metrics;
 
-    public ChatController(ChatService chatService, RequestDeadline deadline) {
+    public ChatController(ChatService chatService, RequestDeadline deadline, ChatMetrics metrics) {
         this.chatService = chatService;
         this.deadline = deadline;
+        this.metrics = metrics;
     }
 
     /**
@@ -46,9 +50,16 @@ public class ChatController {
     public SseEmitter chat(@RequestBody ChatRequest request,
             @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner) {
         SseEmitter emitter = new SseEmitter(120_000L);
+        long arrived = System.nanoTime();
+        AtomicBoolean firstTokenSent = new AtomicBoolean();
         deadline.runAsync(() -> {
             try {
-                ChatResult result = chatService.chat(request, owner, token -> send(emitter, "token", Map.of("t", token)));
+                ChatResult result = chatService.chat(request, owner, token -> {
+                    send(emitter, "token", Map.of("t", token));   // throws when the stream is closed, so a refused token is never counted
+                    if (firstTokenSent.compareAndSet(false, true)) {
+                        metrics.firstToken(System.nanoTime() - arrived);   // "accepted by the servlet response", not "seen by the client"
+                    }
+                });
                 send(emitter, "final", result);
                 emitter.complete();
             } catch (IllegalArgumentException e) {
@@ -76,6 +87,7 @@ public class ChatController {
             }
         }, () -> {
             log.warn("Chat request passed its deadline and was stopped");
+            metrics.deadlineExceeded("stream");
             finishWithError(emitter, "That is taking too long right now. Please try again in a few seconds.");
         });
         return emitter;
@@ -85,7 +97,12 @@ public class ChatController {
     @PostMapping(value = "/chat/sync", produces = MediaType.APPLICATION_JSON_VALUE)
     public ChatResult chatSync(@RequestBody ChatRequest request,
             @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner) {
-        return deadline.call(() -> chatService.chat(request, owner, token -> {}));
+        try {
+            return deadline.call(() -> chatService.chat(request, owner, token -> {}));
+        } catch (RequestDeadlineException e) {
+            metrics.deadlineExceeded("sync");   // answered 503 by ApiExceptionHandler
+            throw e;
+        }
     }
 
     private static void send(SseEmitter emitter, String event, Object payload) {

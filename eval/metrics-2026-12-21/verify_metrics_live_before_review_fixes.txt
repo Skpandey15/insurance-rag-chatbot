@@ -1,0 +1,18 @@
+PASS M1 /v1/admin/metrics: no token 401, wrong token 401, right token 200 text/plain  [401,401,200 text/plain;version=0.0.4;charset=utf-8]
+PASS M2 no actuator endpoint exists (all 404)  [{'/actuator': 404, '/actuator/health': 404, '/actuator/prometheus': 404, '/actuator/metrics': 404, '/actuator/env': 404, '/v1/admin/actuator': 404}]
+PASS M3 JVM, connection-pool, admission and unstored-turn meters are present  [missing=[]]
+PASS M3b every sample carries application=insurance-rag-chatbot
+PASS M3c the admission limit meter reads the configured 1
+PASS M3d no Claude breaker or budget meters in search mode
+PASS M4 four chats -> rag_chat_answers_total == 4 and latency count == 4  [answers=4.0 latency_count=4.0]
+PASS M4b latency has histogram buckets (p95 can be computed by the monitoring system)
+PASS M4c question text never appears in the metrics
+PASS M5 one streamed chat -> first_token count == 1 (sync chats are not in it)  [status=200 count=1.0]
+PASS M6 thumbs up and down are counted; a bad rating or unknown message is not  [(200, 200, 400, 400)]
+PASS M7 burst of 16 on one slot: some refused, only 200/429 seen, server counters == callers' counts  [callers={429: 15, 200: 1} admitted+1 shed+15]
+PASS M7b nothing in flight or waiting afterwards
+PASS M7c answers counted == 4 + 1 + admitted burst answers (a 429 is not an answer)  [answers=6.0 expected=6]
+PASS M8 the whole scrape is small (series count below 800)  [379 samples, 49802 bytes]
+PASS M9 no ERROR line in the application log  [0 error lines]
+
+16 of 16 checks passed

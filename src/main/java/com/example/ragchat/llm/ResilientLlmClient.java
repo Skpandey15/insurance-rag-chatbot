@@ -54,6 +54,21 @@ public class ResilientLlmClient implements LlmClient {
         this.budget = budget;
     }
 
+    /** True while the circuit breaker is open (answers come from search mode); for the metrics. */
+    public boolean breakerOpen() {
+        return breaker.isOpen();
+    }
+
+    /** Tokens spent today against the daily budget, or 0 when there is no budget; for the metrics. */
+    public long tokensUsedToday() {
+        return budget == null ? 0 : budget.used();
+    }
+
+    /** The daily token budget, or 0 when there is none; for the metrics. */
+    public long tokenBudget() {
+        return budget == null ? 0 : budget.limit();
+    }
+
     @Override
     public LlmResult generate(LlmRequest request, Consumer<String> onToken) {
         if (!breaker.allowRequest()) {

@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
@@ -65,6 +66,7 @@ public class ChatAdmission {
     private final Semaphore slots;                     // null = no limit
     private final LongSupplier nanoClock;
     private final Consumer<String> report;
+    private final AtomicInteger active = new AtomicInteger();   // permits held now; kept with or without a limit, so the metric is honest either way
     private final LongAdder admitted = new LongAdder();
     private final LongAdder shed = new LongAdder();
     private final LongAdder shedSinceReport = new LongAdder();
@@ -94,12 +96,17 @@ public class ChatAdmission {
     public Optional<Permit> tryAdmit() {
         if (slots == null) {
             admitted.increment();
-            return Optional.of(new Permit(() -> {}));
+            active.incrementAndGet();
+            return Optional.of(new Permit(active::decrementAndGet));
         }
         try {
             if (slots.tryAcquire(waitNanos, TimeUnit.NANOSECONDS)) {
                 admitted.increment();
-                return Optional.of(new Permit(slots::release));
+                active.incrementAndGet();
+                return Optional.of(new Permit(() -> {
+                    active.decrementAndGet();   // before the slot is given back, so this never reads above the limit
+                    slots.release();
+                }));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();   // shutting down: refuse, and keep the flag for the caller
@@ -116,9 +123,9 @@ public class ChatAdmission {
         return limit;
     }
 
-    /** Requests being answered right now. */
+    /** Requests being answered right now (counted even when there is no limit). */
     public int inFlight() {
-        return slots == null ? 0 : limit - slots.availablePermits();
+        return active.get();
     }
 
     /** Requests refused with 429 since the start. */

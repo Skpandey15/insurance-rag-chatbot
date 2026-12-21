@@ -2,6 +2,26 @@ server:
   port: 8765                # not 8080/8089: those are commonly taken (e.g. by Docker/Colima port forwards)
   address: ${SERVER_ADDRESS:127.0.0.1}   # containers set 0.0.0.0; /v1/admin/* is protected separately (see app.admin-token)
 
+# Metrics (Micrometer, Prometheus text format). The ONLY way out is GET /v1/admin/metrics, which sits under the admin guard and is
+# not routed by the ingress. Spring Boot's actuator endpoints are switched off on purpose: "exclude *" leaves none on the web,
+# so /actuator/** does not exist. See observability/ServiceMetrics and chat/ChatMetrics for what is measured.
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
+      discovery:
+        enabled: false     # the links page at /actuator is served even with no endpoint exposed; found by the live check
+  metrics:
+    tags:
+      application: insurance-rag-chatbot
+    distribution:
+      # Boot's own per-route request timer (http_server_requests_seconds) is what a caller waited, 429s and 503s included. It has no
+      # histogram by default, so no percentile can be computed from it; these ten buckets are enough for p50/p95/p99 of a chat answer
+      # (most take 50 to 400 ms; the request deadline is 30 s) and cost ten series per route and status instead of the default ~70.
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2s,5s,10s,20s,30s
+
 spring:
   application:
     name: insurance-rag-chatbot

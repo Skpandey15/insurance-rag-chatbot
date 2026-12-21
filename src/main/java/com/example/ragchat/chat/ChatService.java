@@ -26,6 +26,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -110,7 +111,9 @@ public class ChatService {
     private final LlmClient llm;
     private final SessionStore sessions;
     private final ConversationRepository conversations;
+    private final ChatMetrics metrics;
 
+    /** For code and tests that have no metrics registry: the meters go nowhere. */
     public ChatService(
             AppProperties props,
             PiiRedactor pii,
@@ -120,6 +123,21 @@ public class ChatService {
             LlmClient llm,
             SessionStore sessions,
             ConversationRepository conversations) {
+        this(props, pii, guard, retriever, gate, llm, sessions, conversations, ChatMetrics.noop());
+    }
+
+    @Autowired
+    public ChatService(
+            AppProperties props,
+            PiiRedactor pii,
+            IntentGuard guard,
+            Retriever retriever,
+            AnswerGate gate,
+            LlmClient llm,
+            SessionStore sessions,
+            ConversationRepository conversations,
+            ChatMetrics metrics) {
+        this.metrics = metrics;
         this.chatCfg = props.chat();
         this.pii = pii;
         this.guard = guard;
@@ -310,6 +328,7 @@ public class ChatService {
         log.info("chat decision={} model={} confidence={} latencyMs={} degraded={} stored={}",
                 result.decision(), result.model(), String.format("%.2f", result.confidence()),
                 result.latencyMs(), result.degraded(), result.stored());
+        metrics.answered(result);
         return result;
     }
 

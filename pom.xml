@@ -39,6 +39,18 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- Metrics: Micrometer through Spring Boot's actuator starter (JVM, connection pool and our own meters), written in the
+         Prometheus text format by the registry below. No actuator endpoint is served: /v1/admin/metrics (behind the admin
+         token) is the only way out. Versions come from Spring Boot's own dependency list. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+
     <!-- In-process embedding model (all-MiniLM-L6-v2, 384 dims, runs on ONNX Runtime).
          No API key or network call needed to embed. Used only behind our Embedder interface. -->
     <dependency>

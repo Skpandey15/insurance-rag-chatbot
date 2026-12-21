@@ -1,9 +1,11 @@
 package com.example.ragchat.web;
 
 import com.example.ragchat.auth.AuthInterceptor;
+import com.example.ragchat.chat.ChatMetrics;
 import com.example.ragchat.guard.PiiRedactor;
 import com.example.ragchat.store.ConversationRepository;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,10 +25,18 @@ public class FeedbackController {
 
     private final ConversationRepository conversations;
     private final PiiRedactor redactor;
+    private final ChatMetrics metrics;
 
+    /** For tests that have no metrics registry: the meters go nowhere. */
     public FeedbackController(ConversationRepository conversations, PiiRedactor redactor) {
+        this(conversations, redactor, ChatMetrics.noop());
+    }
+
+    @Autowired
+    public FeedbackController(ConversationRepository conversations, PiiRedactor redactor, ChatMetrics metrics) {
         this.conversations = conversations;
         this.redactor = redactor;
+        this.metrics = metrics;
     }
 
     /** rating: 1 = thumbs up, -1 = thumbs down. Thumbs-down answers become candidates for the golden set. */
@@ -47,6 +57,7 @@ public class FeedbackController {
         }
         try {
             conversations.saveFeedback(req.messageId(), req.rating(), storableComment(req.comment()));
+            metrics.feedback(req.rating());
             return ResponseEntity.ok(Map.of("status", "ok"));
         } catch (DataIntegrityViolationException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "unknown messageId"));
