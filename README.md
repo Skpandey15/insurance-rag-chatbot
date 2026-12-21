@@ -15,7 +15,8 @@ Stack: Java 21 bytecode (runs on newer JDKs) · Spring Boot 4 · Postgres + pgve
 
 ## Run it
 
-Prerequisites: a JDK (21+) and Docker. You do **not** need Maven installed (the wrapper fetches it).
+Prerequisites: a JDK (21+) and Docker. You do **not** need Maven installed (the wrapper fetches it, and refuses it unless its SHA-256 equals the one pinned in
+`.mvn/wrapper/maven-wrapper.properties`; a Maven version bump, Dependabot's included, must change that line too or the build fails on purpose).
 
 ```bash
 # 1. Postgres with pgvector (dev credentials, bound to localhost:5433)
