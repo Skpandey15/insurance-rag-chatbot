@@ -1,0 +1,191 @@
+{
+ "machine": {
+  "cpu": "Apple M5 Pro",
+  "logical_cpus": 15,
+  "memory_gb": 24,
+  "os": "macOS-27.2.1-arm64-arm-64bit",
+  "java": "openjdk version \"27\" 2026-09-15",
+  "load_avg_before": [
+   4.21,
+   8.3,
+   8.02
+  ],
+  "load_avg_after": [
+   16.01,
+   11.37,
+   9.27
+  ]
+ },
+ "levels": [
+  {
+   "level": "sync",
+   "workers": 8,
+   "seconds": 30.0,
+   "requests": 4393,
+   "req_per_s": 146.4,
+   "ok_per_s": 146.4,
+   "ok_pct": 100.0,
+   "shed_429": 0,
+   "shed_pct": 0.0,
+   "failed_other": 0,
+   "failed_pct": 0.0,
+   "answered_not_stored": 0,
+   "peaks_sampled": {
+    "pool_active": 8,
+    "pool_waiting": 0,
+    "admission_in_flight": 8,
+    "admission_waiting": 0
+   },
+   "stats_polls": 59,
+   "stats_polls_failed": 0,
+   "admission_in_flight_at_end": 8,
+   "p50_ms": 53,
+   "p95_ms": 91,
+   "p99_ms": 116,
+   "max_ms": 177,
+   "ttfb_p50_ms": null,
+   "jvm_cores": 11.21,
+   "peak_rss_mb": 744,
+   "statuses": {
+    "200": 4393
+   },
+   "decisions": {
+    "ANSWER": 3797,
+    "NO_ANSWER": 596
+   },
+   "littles_law": 1.0,
+   "calm_start": true,
+   "vm_cores_idle_before": 0.17,
+   "db_probe_ms_before": 3,
+   "vm_cores_during": 1.38,
+   "load_avg_1m": 11.9
+  },
+  {
+   "level": "sync",
+   "workers": 256,
+   "seconds": 30.3,
+   "requests": 29327,
+   "req_per_s": 968.8,
+   "ok_per_s": 148.0,
+   "ok_pct": 15.3,
+   "shed_429": 24848,
+   "shed_pct": 84.7,
+   "failed_other": 0,
+   "failed_pct": 0.0,
+   "answered_not_stored": 0,
+   "peaks_sampled": {
+    "pool_active": 8,
+    "pool_waiting": 0,
+    "admission_in_flight": 8,
+    "admission_waiting": 248
+   },
+   "stats_polls": 59,
+   "stats_polls_failed": 0,
+   "admission_in_flight_at_end": 8,
+   "p50_ms": 297,
+   "p95_ms": 337,
+   "p99_ms": 358,
+   "max_ms": 457,
+   "ttfb_p50_ms": null,
+   "jvm_cores": 10.85,
+   "peak_rss_mb": 686,
+   "statuses": {
+    "200": 4479,
+    "429": 24848
+   },
+   "decisions": {
+    "ANSWER": 3888,
+    "NO_ANSWER": 591
+   },
+   "littles_law": 0.99,
+   "calm_start": true,
+   "vm_cores_idle_before": 0.17,
+   "db_probe_ms_before": 2,
+   "vm_cores_during": 1.5,
+   "load_avg_1m": 15.6
+  },
+  {
+   "level": "sse",
+   "workers": 8,
+   "seconds": 30.0,
+   "requests": 4206,
+   "req_per_s": 140.1,
+   "ok_per_s": 140.1,
+   "ok_pct": 100.0,
+   "shed_429": 0,
+   "shed_pct": 0.0,
+   "failed_other": 0,
+   "failed_pct": 0.0,
+   "answered_not_stored": 0,
+   "peaks_sampled": {
+    "pool_active": 7,
+    "pool_waiting": 0,
+    "admission_in_flight": 8,
+    "admission_waiting": 0
+   },
+   "stats_polls": 59,
+   "stats_polls_failed": 0,
+   "admission_in_flight_at_end": 8,
+   "p50_ms": 55,
+   "p95_ms": 95,
+   "p99_ms": 116,
+   "max_ms": 143,
+   "ttfb_p50_ms": 41,
+   "jvm_cores": 11.26,
+   "peak_rss_mb": 668,
+   "statuses": {
+    "200": 4206
+   },
+   "decisions": {
+    "ANSWER": 3621,
+    "NO_ANSWER": 585
+   },
+   "littles_law": 1.0,
+   "calm_start": true,
+   "vm_cores_idle_before": 0.15,
+   "db_probe_ms_before": 2,
+   "vm_cores_during": 1.45,
+   "load_avg_1m": 17.1
+  }
+ ],
+ "workdir": "/var/folders/6x/jq0wvzr96m5b6dgbps8s02nr0000gn/T/loadtest-trrwh1le",
+ "chunks_indexed": "70",
+ "recovery": {
+  "readyz": 200,
+  "ok_of_20": 20,
+  "p50_ms": 11,
+  "baseline_p50_ms_at_1_worker": null
+ },
+ "admin_stats_after": {
+  "activeChunks": 70,
+  "activeDocuments": 9,
+  "llm": "search-mode (no LLM)",
+  "admission": {
+   "limit": 8,
+   "waitMillis": 250,
+   "inFlight": 0,
+   "waiting": 0,
+   "admitted": 14537,
+   "shed429": 24848
+  },
+  "dbPool": {
+   "maximumPoolSize": 16,
+   "active": 0,
+   "idle": 16,
+   "waitingForAConnection": 0
+  },
+  "turnsNotStored": 0
+ },
+ "db_connections_after": "active=1, idle=16",
+ "rows_written": "29074|7492|7492",
+ "gc": {
+  "pauses": 44,
+  "full_gcs": 0,
+  "total_pause_ms": 96,
+  "max_pause_ms": 9
+ },
+ "log": {
+  "lines_with_error": 0,
+  "top": []
+ }
+}

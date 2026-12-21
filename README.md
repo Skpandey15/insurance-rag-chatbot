@@ -136,6 +136,10 @@ Operating notes:
   the real budget is up to twice the setting. Behind Traefik the app takes the client from the last `X-Forwarded-For` value
   (`APP_LIMITS_TRUSTFORWARDEDFOR=true`); the gateway uses the connection's own address and ignores that header. Behind a cloud load
   balancer set `ipStrategy.depth` in the middleware, or every customer looks like one address.
+- **Connections and load.** Each pod keeps 16 database connections open (`hikari.maximum-pool-size`), so 2 pods hold 32 of
+  Postgres's default 100. A pod answers at most 8 questions at once (`app.limits.max-concurrent-chats`); the next waits 250 ms and is
+  then refused with 429 + `Retry-After: 1`. The page and the probes are not limited, so a busy pod is not restarted for being busy.
+  Both numbers are sized from a laptop run, not from the pod, and the 8 is too low once Claude is switched on (see step 12).
 - **Claude in the cluster:** create the secret yourself (never paste a key into chat), then restart the app:
   `kubectl -n rag-chatbot create secret generic anthropic-api-key --from-literal=ANTHROPIC_API_KEY=...`
   `kubectl -n rag-chatbot rollout restart deploy/rag-chatbot`. Without it the app runs in search mode.
@@ -158,12 +162,12 @@ Operating notes:
 | Endpoint | Purpose |
 |---|---|
 | `POST /v1/chat` | Streams the answer (SSE: many `token` events, then one `final` event with citations and flags) |
-| `POST /v1/chat/sync` | Same pipeline, one JSON response (scripts/tests) |
+| `POST /v1/chat/sync` | Same pipeline, one JSON response (scripts/tests). Both chat endpoints answer **429 + `Retry-After`** when the instance is already answering as many questions as it can (see "Limits and error responses"), and the result has `stored: false` when the answer was given but the turn could not be saved |
 | `POST /v1/feedback` | `{messageId, rating: 1 \| -1, comment?}` |
 | `GET /healthz`, `GET /readyz` | Liveness and readiness probes (open) |
 | `POST /v1/admin/owners/erase` | `{sub, iss?}`: erase everything stored for one signed-in caller (only when `app.auth.mode=jwt`; see Caller authentication) |
 | `POST /v1/admin/reindex?force=false` | Re-ingest documents (unchanged ones are skipped by content hash) |
-| `GET /v1/admin/stats` | Active documents/chunks and which LLM mode is running |
+| `GET /v1/admin/stats` | Active documents/chunks, which LLM mode is running, the chat admission gate (limit, in flight, queued, refused), the database pool (size, in use, waiting) and how many answered turns could not be stored |
 | `POST /v1/admin/retention/run` | Run the retention purge now (see "What is stored, and for how long") |
 | `DELETE /v1/admin/conversations/{id}` | Erase everything stored about one conversation: messages, feedback, record and live session |
 | `GET /v1/admin/eval.txt` · `/eval` | Run the golden-set evaluation (text table / JSON) |
@@ -218,15 +222,34 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | Situation | Response | Setting (default) |
 |---|---|---|
 | A client is over its rate at the gateway (all pods together) | 429 + `Retry-After` (plain text; the page shows a friendly message) | Middleware `gateway-ratelimit` in `k8s/ingress.yaml`: 30 a minute, burst 10 |
+| This instance is already answering `max-concurrent-chats` questions and none finished within `chat-queue-wait-millis` (`POST /v1/chat`, `/v1/chat/sync`) | **429 + `Retry-After: 1`** and `{"error": "The service is busy answering other questions right now. Your question was not processed and nothing was saved; ..."}`, before the body is read and before any retrieval, embedding or database work. The page, `/healthz`, `/readyz`, `/v1/feedback` and `/v1/admin/**` are not limited | `max-concurrent-chats` (8; 0 = off), `chat-queue-wait-millis` (250), `chat-retry-after-seconds` (1) |
 | A client is over its rate on `POST /v1/chat`, `/v1/chat/sync`, `/v1/feedback` at one pod | 429 + `Retry-After` | `requests-per-minute` (30), `burst` (10); loopback callers are exempt unless signed in (a signed-in caller is counted by identity) |
 | `conversationId` is not a UUID the server issued | 400 | |
 | The service already holds too many live conversations (new ones only) | 503 + `Retry-After: 30` | `max-sessions` (10,000) |
-| Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s) |
+| Database unreachable (`POST /v1/chat/sync`) | 503 + `Retry-After: 5` | `hikari.connection-timeout` (3 s), `hikari.maximum-pool-size` (16, was the unset default 10) |
+| The answer was produced but its turn could not be stored (session state, conversation log) | **200 with the answer and `stored: false`** (also in the streaming `final` event; the page tells the customer a follow-up may not remember it). An ERROR line names the conversation and message, `/v1/admin/stats` counts it. Not a 503: see below | none |
 | A database statement runs longer than the limit, or waits for a lock someone else holds | 503 + `Retry-After: 5` | Postgres itself enforces `statement_timeout` (5 s) and `lock_timeout` (3 s), set for every pooled connection in `spring.datasource.hikari.data-source-properties.options` |
 | The database host goes silent (no error, no answer) | 503 once the driver gives up | `socketTimeout` (130 s, above the 120 s batch limit), `connectTimeout` (3 s): the backstop when the server cannot enforce anything |
 | A chat request is still running after its deadline (slow database, slow Claude call, anything without a limit of its own) | `POST /v1/chat/sync`: 503 + `Retry-After: 5`. `POST /v1/chat` (stream): an `error` event, because the status line is already 200 | `app.timeouts.request-deadline-seconds` (45; must exceed `app.llm.timeout-seconds`, 30; 0 = off) |
 | More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
 | The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (2,000,000 input + output tokens per instance) |
+
+**Overload and unstored turns (2026-12-22).** The first valid load test (step 12) showed that past about 100 concurrent callers the
+service failed with "Database unavailable" 503s after the CPU work was done (the 10-connection pool starved while requests queued
+for the CPU), and answered some turns 200 without storing them, with only a WARN in the log. Now: (1) at most 8 questions are
+answered at once per pod, a ninth waits 250 ms and is then refused with 429 before any work; (2) the pool is 16 on purpose (8
+admitted + 4 for indexing and the purge + 4 for the rest; a test keeps the two in step; measured peak use 8, nobody waited); (3) a
+turn that cannot be stored is answered and flagged, because a 503 after the two separate writes could mean "stored and answered
+503" (what `CommitGate` prevents), a finished answer would be thrown away and paid for again, and a stream cannot take its tokens
+back. Measured on the same test (`eval/load-test-2026-12-22/NOTES.md`): at 256 workers 361 failures (9.1 %) became 25,351
+refusals (86.8 %) and 0 failures, the p95 of answers 4.3 s became 0.35 s, 0 answers were left unstored (57 before), the pool never
+had a waiter, nothing leaked, 0 log errors (425 before). **What it costs:** refusals start at about 30 concurrent callers, and
+are 44 % at 64, where before everything was answered (p95 1.06 s). The wait is a setting: with `chat-queue-wait-millis=1000`
+nothing is refused up to 64 and the p95 of answers is 0.5 s there, but every answer at saturation has waited about a second.
+Throughput did not change (the CPU is the limit). **Still weak:** the numbers come from a laptop, not the pod; in Claude mode the
+slot is held during the Claude call, so 8 is too low there (raise `max-concurrent-chats` first; unmeasured); `Retry-After` is a
+fixed 1 s with no jitter; the 429 was checked on the app, not through the ingress, whose own limit (30 a minute per client) a real
+client meets first; the per-client rate limiter counts a streaming request twice (found, not fixed, see the notes).
 
 **How the timeouts fit together (2026-12-21).** Four limits, shortest first: a lock wait ends after 3 s, a statement after 5 s (both
 enforced by Postgres, so they hold even when this process is stuck), the whole chat request after 45 s (enforced here: the work runs
@@ -505,13 +528,28 @@ with no status line is still open.
     the load generator shared the Mac's cores): throughput levels off at **about 125 to 150 answers a second from 4 workers on**
     (about 84 ms of JVM CPU per answer); after that only waiting grows (p95 54 ms at 4 workers, 0.42 s at 32, 1.06 s at 64, 2.5 s at 128,
     4.3 s at 256). No errors up to 64 workers; 0.2 % at 128; **9.1 % 503s at 256**. After the heaviest level the service answered
-    20 of 20 at its baseline speed, no full GC, memory flat. **Two defects found:** all overload failures are the 3 s connection
-    pool timeout (pool of 10, not set in `application.yml`) reported as "Database unavailable" although the database was fine, with no
-    `Retry-After`, so **"overload shows up as 429s, not crashes" is NOT met**; and **57 turns were answered with 200 but never stored**
-    (only a WARN in the log), so a follow-up in that conversation can lose its context. Both appear only past about 100 concurrent
-    requests on this machine and are **not fixed yet**. **Not measured:** the pod's own CPU, Claude mode, autoscaling, an open-loop arrival
-    process. To repeat it: `LOADTEST_K3D_CONTEXT=k3d-platform` plus a port-forward to `postgres-0` on 5433 (see the notes), or the
-    `rag-pg` container, then `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
+    20 of 20 at its baseline speed, no full GC, memory flat. **Two defects were found there:** all overload failures were the 3 s
+    connection-pool timeout (pool of 10, not set in `application.yml`) reported as "Database unavailable" although the database was
+    fine, with no `Retry-After`; and 57 turns were answered with 200 but never stored (only a WARN in the log).
+    **Fixed and re-measured 2026-12-22** (`eval/load-test-2026-12-22/`, same test, same machine, VM idle): an admission limit
+    (8 questions at once per pod, 250 ms of waiting, then 429 + `Retry-After` before any work), a pool of 16 chosen from the numbers,
+    and unstored turns that are flagged, logged at ERROR and counted. **At 256 workers: 361 failures (9.1 %) became 0; 25,351
+    requests (86.8 %) were refused with 429; the p95 of answers went from 4.3 s to 0.35 s (worst 8.9 s to 0.45 s); answers per second
+    did not change (114 to 127, and 148 in a confirmation run: the CPU is the limit, the spread of this machine is about 15 %);
+    0 answers unstored (57 before); the pool never had a waiter (peak use 8 of 16); no slot leaked; 0 log errors (425 before);
+    healthy 5 s later (20 of 20, p50 14 ms).** So **"overload shows up as 429s, not crashes" is now met in search mode on this
+    laptop**. Checked live on the real jar as well (`verify_live.py`, 19 of 19: the 429, its `Retry-After` and message, the page
+    and probes staying open, a failed session save and a failed log write each answered and flagged), and the 36 new tests each fail
+    when their behaviour is broken on purpose (24 mutations, none survived). **What it costs, and what is still weak:** refusals
+    start at about 30 concurrent callers (0.7 % at 32, 44 % at 64) where before everything was answered at p95 1.06 s; answers per
+    second at 32 and 64 workers were 8 to 15 % lower than the old run (noise or a cost of shedding: not established); with
+    `chat-queue-wait-millis=1000` nothing is refused up to 64 workers (p95 0.5 s) but every answer at saturation waits about a second,
+    so the wait is a policy that needs the agreed p95 this step still lacks. **The "agreed p95 at the expected peak with headroom"
+    half of this step is still open**, and the sizing is for one laptop JVM that saw 4 CPUs: **not measured:** the pod's own CPU,
+    Claude mode (the slot is held during the Claude call, so 8 is probably too low there), autoscaling, an open-loop arrival
+    process, clients that honour `Retry-After`, two pods against Postgres, indexing or the purge during a load. To repeat it:
+    `LOADTEST_K3D_CONTEXT=k3d-platform` plus a port-forward to `postgres-0` on 5433 (see the notes), or the `rag-pg` container, then
+    `python3 -I eval/load-test-2026-12-20/loadtest.py` (about 8 minutes).
 13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
     tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
     redaction recall on real, consented data.
@@ -568,6 +606,7 @@ eval/holdout.tsv      frozen holdout, run once at the end
 eval/followups.tsv     26 two-turn follow-up cases (F01-F14 baselined before the fix, F15-F26 written after it)
 eval/followups_run.py  runs them against a running app (use a Claude-mode app for the real number)
 eval/live-claude-2026-12-20/  the live Claude test script, run-1/2/3 numbers and the run 2 and 3 transcripts
+eval/load-test-2026-12-22/    the load test again after the overload fixes, the live check of the 429 and the unstored-turn path, the mutation checks (NOTES.md first)
 eval/hardening-2026-12-20/    live, cluster and startup-race checks for the limits, shared sessions, 2 replicas and data retention (NOTES.md first)
 .github/              CI workflow (unit tests, golden-eval gate, container image build/smoke test/scan) and Dependabot
 docs/                 the system design the README refers to
