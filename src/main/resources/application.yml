@@ -108,6 +108,13 @@ app:
       clock-skew-seconds: 30
       max-token-chars: 4096
 
+  redaction:
+    names:                  # people's names, found by a small neural model (see NameRedactionProperties); the patterns always run
+      enabled: false        # OFF: the model is a 109 MB download (scripts/fetch-ner-model.sh) and costs CPU per question; measure before switching on.
+                            # true + no model = the start fails (an operator who asked for it must not run without it).    env: APP_REDACTION_NAMES_ENABLED
+      model-dir: models/xenova-bert-base-ner
+      threads: 1            # ONNX Runtime threads for one text
+
   retention:                # how long the stored (redacted) conversation log is kept; see RetentionProperties
     message-days: 90        # PLACEHOLDER: the real period is a legal/compliance decision. 0 = keep for ever
     batch-size: 5000
