@@ -3,13 +3,35 @@
 -- pods started together). This session-level advisory lock sits on the connection that runs the script; it is
 -- released by the last line, or by Postgres if the connection dies, so a crashed starter cannot block the others.
 -- Every pooled connection starts with a short statement_timeout and lock_timeout (application.yml), which suits a customer
--- request but not this script: it WAITS on the lock below while another pod finishes the same script, and the ALTER TABLE
--- lines wait for a lock on a busy table. Allow this script to wait; RESET at the end puts the connection's own limits back
--- before it goes into the pool.
+-- request but not this script: it WAITS on the lock below while another pod finishes the same script, and the first
+-- build of an index or column on a big table can take a while. Allow this script to wait; RESET at the end puts the
+-- connection's own limits back before it goes into the pool.
 SET statement_timeout = '120s';
 SET lock_timeout = '120s';
 
 SELECT pg_advisory_lock(7301002);
+
+-- ALTER TABLE ... ADD COLUMN IF NOT EXISTS and CREATE INDEX IF NOT EXISTS still take a table lock when the column or index
+-- ALREADY EXISTS: ACCESS EXCLUSIVE for the ALTER, SHARE for the index. So on every start they waited behind any transaction
+-- writing to that table (the 120 s retention purge, for one), and while they waited every later reader and writer queued
+-- behind them (measured 2026-12-21: all 13 statements timed out behind one open write). The two helpers below look in the
+-- catalog first, which takes no lock on the table, and run the DDL only when the object is missing. They live in pg_temp:
+-- they belong to this connection only and leave nothing behind in the database. The body is single-quoted on purpose:
+-- Spring's script runner splits statements on semicolons and does not understand $$ quoting.
+CREATE OR REPLACE FUNCTION pg_temp.ensure_index(idx text, ddl text) RETURNS void LANGUAGE plpgsql AS '
+BEGIN
+    IF to_regclass(idx) IS NULL THEN
+        EXECUTE ddl;
+    END IF;
+END';
+
+CREATE OR REPLACE FUNCTION pg_temp.ensure_column(tbl text, col text, ddl text) RETURNS void LANGUAGE plpgsql AS '
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = tbl AND column_name = col) THEN
+        EXECUTE ddl;
+    END IF;
+END';
 
 -- Idempotent: safe to run on every startup.
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -41,9 +63,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     tsv          tsvector GENERATED ALWAYS AS (to_tsvector('english', section_path || ' ' || text)) STORED
 );
 
-CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
-CREATE INDEX IF NOT EXISTS chunks_tsv_idx       ON chunks USING gin (tsv);
-CREATE INDEX IF NOT EXISTS chunks_filter_idx    ON chunks (product, state);
+SELECT pg_temp.ensure_index('chunks_embedding_idx', 'CREATE INDEX chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops)');
+SELECT pg_temp.ensure_index('chunks_tsv_idx',       'CREATE INDEX chunks_tsv_idx ON chunks USING gin (tsv)');
+SELECT pg_temp.ensure_index('chunks_filter_idx',    'CREATE INDEX chunks_filter_idx ON chunks (product, state)');
 
 CREATE TABLE IF NOT EXISTS conversations (
     conv_id    TEXT PRIMARY KEY,
@@ -86,21 +108,21 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 -- The conversation's pinned subject (see FollowUpQuery). A column added later, so existing databases get it here. Nullable, and
 -- the upsert of an older build does not touch it, so a rolling update can run old and new pods side by side.
-ALTER TABLE sessions ADD COLUMN IF NOT EXISTS subject TEXT;
+SELECT pg_temp.ensure_column('sessions', 'subject', 'ALTER TABLE sessions ADD COLUMN subject TEXT');
 
 -- Who a conversation belongs to when caller authentication is on (app.auth.mode=jwt): a hash of issuer and subject, never the
 -- identifier itself. NULL = opened while authentication was off. Nullable and untouched by older builds, like subject above.
-ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner TEXT;
-ALTER TABLE conversations ADD COLUMN IF NOT EXISTS owner TEXT;
-CREATE INDEX IF NOT EXISTS conversations_owner_idx ON conversations (owner) WHERE owner IS NOT NULL;
-CREATE INDEX IF NOT EXISTS sessions_owner_idx ON sessions (owner) WHERE owner IS NOT NULL;
-CREATE INDEX IF NOT EXISTS sessions_updated_idx ON sessions (updated_at);
+SELECT pg_temp.ensure_column('sessions', 'owner', 'ALTER TABLE sessions ADD COLUMN owner TEXT');
+SELECT pg_temp.ensure_column('conversations', 'owner', 'ALTER TABLE conversations ADD COLUMN owner TEXT');
+SELECT pg_temp.ensure_index('conversations_owner_idx', 'CREATE INDEX conversations_owner_idx ON conversations (owner) WHERE owner IS NOT NULL');
+SELECT pg_temp.ensure_index('sessions_owner_idx', 'CREATE INDEX sessions_owner_idx ON sessions (owner) WHERE owner IS NOT NULL');
+SELECT pg_temp.ensure_index('sessions_updated_idx', 'CREATE INDEX sessions_updated_idx ON sessions (updated_at)');
 
 -- Indexes the retention purge and the erase-one-conversation request need (without them each delete scans the table).
-CREATE INDEX IF NOT EXISTS conversations_created_idx ON conversations (created_at);
-CREATE INDEX IF NOT EXISTS messages_created_idx      ON messages (created_at);
-CREATE INDEX IF NOT EXISTS messages_conv_idx         ON messages (conv_id);
-CREATE INDEX IF NOT EXISTS feedback_msg_idx          ON feedback (msg_id);
+SELECT pg_temp.ensure_index('conversations_created_idx', 'CREATE INDEX conversations_created_idx ON conversations (created_at)');
+SELECT pg_temp.ensure_index('messages_created_idx',      'CREATE INDEX messages_created_idx ON messages (created_at)');
+SELECT pg_temp.ensure_index('messages_conv_idx',         'CREATE INDEX messages_conv_idx ON messages (conv_id)');
+SELECT pg_temp.ensure_index('feedback_msg_idx',          'CREATE INDEX feedback_msg_idx ON feedback (msg_id)');
 
 SELECT pg_advisory_unlock(7301002);
 

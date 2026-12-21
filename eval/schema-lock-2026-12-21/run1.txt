@@ -1,0 +1,8 @@
+PASS S1 new schema.sql runs on an empty database and again on the same one  [exit codes 0,0]
+PASS S2 new script creates exactly the columns and indexes the old script creates  [66 catalog lines compared]
+PASS S3 the pg_temp helper functions leave nothing in the database  [functions left: 0]
+PASS S4 a database missing 3 columns and 4 indexes is brought back to the full schema  [exit 0]
+PASS S5 CONTROL: the OLD script waits behind that write  [took 17.1s, exit 0]
+PASS S6 the NEW script does not wait behind it  [took 0.1s, exit 0]
+
+SUMMARY: 6 passed, 0 failed
