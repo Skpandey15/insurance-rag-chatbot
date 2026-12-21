@@ -1,0 +1,99 @@
+BASELINE (unmodified): run 48, failed 0, errors 0
+M01 no real limit | the semaphore is far larger than the limit: everything is admitted | CAUGHT | run 48, failed 18, errors 0
+      fails: ChatAdmissionHttpTest.aClientThatGoesAwayMidStreamGivesItsSlotBack
+      fails: ChatAdmissionHttpTest.aHandlerThatThrowsStillGivesItsSlotBack
+      fails: ChatAdmissionHttpTest.aSaturatedServiceRefusesWith429BeforeTheExpensivePartRunsAndRecoversWhenSlotsFree
+      fails: ChatAdmissionHttpTest.aStreamKeepsItsSlotUntilTheStreamEndsThenGivesItBack
+      fails: ChatAdmissionHttpTest.thePageTheProbesFeedbackAndTheAdminEndpointsStayOpenWhileTheChatIsSaturated
+      fails: ChatAdmissionHttpTest.underAStormEveryResponseIsAnAnswerOrA429TheLimitHoldsAndNoSlotLeaks
+      fails: ChatAdmissionInterceptorTest.aSaturatedServiceAnswers429WithRetryAfterAndAnHonestMessageAndTheRequestGoesNoFurther
+      fails: ChatAdmissionInterceptorTest.anAdmittedRequestHoldsASlotUntilItIsCompletelyFinished
+      fails: ChatAdmissionInterceptorTest.onlyAPostCostsASlot
+      fails: ChatAdmissionInterceptorTest.theSecondPreHandleOfAStreamingRequestDoesNotTakeAnotherSlotAndTheSlotIsReleasedOnce
+      fails: ChatAdmissionInterceptorTest.theSlotIsReleasedWhenTheHandlerFailedToo
+      fails: ChatAdmissionTest.aReleasedSlotCanBeTakenAgain
+      fails: ChatAdmissionTest.aRequestThatWaitsTheConfiguredTimeWithoutGettingASlotIsRefused
+      fails: ChatAdmissionTest.aRequestWaitsForASlotThatFreesUpWithinTheConfiguredTime
+      fails: ChatAdmissionTest.admitsUpToTheLimitAndRefusesTheNextOneWhenThereIsNoWait
+      fails: ChatAdmissionTest.neverMoreThanTheLimitAreInsideAtOnceUnderHeavyContention
+      fails: ChatAdmissionTest.refusalsAreReportedOncePerWindowWithACountNotOnceEach
+      fails: ChatAdmissionTest.releasingAPermitTwiceFreesOneSlotNotTwo
+M02 wait ignored | a request does not wait for a slot, it is refused at once | CAUGHT | run 48, failed 2, errors 0
+      fails: ChatAdmissionTest.aRequestThatWaitsTheConfiguredTimeWithoutGettingASlotIsRefused
+      fails: ChatAdmissionTest.aRequestWaitsForASlotThatFreesUpWithinTheConfiguredTime
+M03 release not idempotent | a permit released twice frees two slots | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatAdmissionTest.releasingAPermitTwiceFreesOneSlotNotTwo
+M04 refusals logged one by one | one log line per refused request instead of one per window | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatAdmissionTest.refusalsAreReportedOncePerWindowWithACountNotOnceEach
+M05 Retry-After may be 0 | Retry-After: 0 would tell clients to retry at once | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatAdmissionTest.retryAfterIsAtLeastOneSecond
+M06 slot never released | afterCompletion forgets to release: every request leaks a slot | CAUGHT | run 48, failed 8, errors 0
+      fails: ChatAdmissionHttpTest.aClientThatGoesAwayMidStreamGivesItsSlotBack
+      fails: ChatAdmissionHttpTest.aHandlerThatThrowsStillGivesItsSlotBack
+      fails: ChatAdmissionHttpTest.aSaturatedServiceRefusesWith429BeforeTheExpensivePartRunsAndRecoversWhenSlotsFree
+      fails: ChatAdmissionHttpTest.aStreamKeepsItsSlotUntilTheStreamEndsThenGivesItBack
+      fails: ChatAdmissionHttpTest.underAStormEveryResponseIsAnAnswerOrA429TheLimitHoldsAndNoSlotLeaks
+      fails: ChatAdmissionInterceptorTest.anAdmittedRequestHoldsASlotUntilItIsCompletelyFinished
+      fails: ChatAdmissionInterceptorTest.theSecondPreHandleOfAStreamingRequestDoesNotTakeAnotherSlotAndTheSlotIsReleasedOnce
+      fails: ChatAdmissionInterceptorTest.theSlotIsReleasedWhenTheHandlerFailedToo
+M07 stream takes a second slot | the async re-dispatch of a stream asks for another slot | CAUGHT | run 48, failed 2, errors 1
+      fails: ChatAdmissionHttpTest.aClientThatGoesAwayMidStreamGivesItsSlotBack
+      fails: ChatAdmissionHttpTest.aStreamKeepsItsSlotUntilTheStreamEndsThenGivesItBack
+      fails: ChatAdmissionInterceptorTest.theSecondPreHandleOfAStreamingRequestDoesNotTakeAnotherSlotAndTheSlotIsReleasedOnce
+M08 429 becomes 503 | overload answered 503 again | CAUGHT | run 48, failed 5, errors 0
+      fails: ChatAdmissionHttpTest.aSaturatedServiceRefusesWith429BeforeTheExpensivePartRunsAndRecoversWhenSlotsFree
+      fails: ChatAdmissionHttpTest.aStreamKeepsItsSlotUntilTheStreamEndsThenGivesItBack
+      fails: ChatAdmissionHttpTest.thePageTheProbesFeedbackAndTheAdminEndpointsStayOpenWhileTheChatIsSaturated
+      fails: ChatAdmissionHttpTest.underAStormEveryResponseIsAnAnswerOrA429TheLimitHoldsAndNoSlotLeaks
+      fails: ChatAdmissionInterceptorTest.aSaturatedServiceAnswers429WithRetryAfterAndAnHonestMessageAndTheRequestGoesNoFurther
+M09 no Retry-After | the 429 does not say when to come back | CAUGHT | run 48, failed 3, errors 0
+      fails: ChatAdmissionHttpTest.aSaturatedServiceRefusesWith429BeforeTheExpensivePartRunsAndRecoversWhenSlotsFree
+      fails: ChatAdmissionHttpTest.underAStormEveryResponseIsAnAnswerOrA429TheLimitHoldsAndNoSlotLeaks
+      fails: ChatAdmissionInterceptorTest.aSaturatedServiceAnswers429WithRetryAfterAndAnHonestMessageAndTheRequestGoesNoFurther
+M10 message blames the database | the mislabelling the first load test found | CAUGHT | run 48, failed 2, errors 0
+      fails: ChatAdmissionHttpTest.aSaturatedServiceRefusesWith429BeforeTheExpensivePartRunsAndRecoversWhenSlotsFree
+      fails: ChatAdmissionInterceptorTest.aSaturatedServiceAnswers429WithRetryAfterAndAnHonestMessageAndTheRequestGoesNoFurther
+M11 GET takes a slot | every method costs a slot | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatAdmissionInterceptorTest.onlyAPostCostsASlot
+M12 applies to all of /v1 | feedback and the admin endpoints are limited too | CAUGHT | run 48, failed 2, errors 0
+      fails: ChatAdmissionHttpTest.thePageTheProbesFeedbackAndTheAdminEndpointsStayOpenWhileTheChatIsSaturated
+      fails: ChatAdmissionInterceptorTest.itLeavesThePageTheProbesTheAdminEndpointsAndFeedbackAlone
+M13 applies to /v1/chat/sync only | the streaming endpoint is not limited | CAUGHT | run 48, failed 4, errors 0
+      fails: ChatAdmissionHttpTest.aClientThatGoesAwayMidStreamGivesItsSlotBack
+      fails: ChatAdmissionHttpTest.aSaturatedServiceRefusesWith429BeforeTheExpensivePartRunsAndRecoversWhenSlotsFree
+      fails: ChatAdmissionHttpTest.aStreamKeepsItsSlotUntilTheStreamEndsThenGivesItBack
+      fails: ChatAdmissionInterceptorTest.itAppliesToTheTwoChatEndpointsInEverySpellingSpringRoutesToThem
+M14 runs before the caller checks | a request that would be refused anyway takes a slot first | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatAdmissionInterceptorTest.itRunsAfterTheCallerCheckAndThePerClientRateLimit
+M15 pool back to 10 | the pool no longer covers the admitted work | CAUGHT | run 48, failed 1, errors 0
+      fails: AdmissionConfigTest.thePoolIsLargerThanTheAdmissionLimitPlusTheBackgroundJobsSoAdmittedWorkNeverWaitsForAConnection
+M16 pool size unset | the pool is the unset default again | CAUGHT | run 48, failed 1, errors 1
+      fails: AdmissionConfigTest.thePoolIsLargerThanTheAdmissionLimitPlusTheBackgroundJobsSoAdmittedWorkNeverWaitsForAConnection
+      fails: AdmissionConfigTest.theSettingsAreWrittenInTheFileNotLeftToTheDefaults
+M17 limit raised without the pool | somebody raises the limit and forgets the pool | CAUGHT | run 48, failed 2, errors 0
+      fails: AdmissionConfigTest.theDefaultsUsedWhenNothingIsConfiguredAreTheSameSafeValues
+      fails: AdmissionConfigTest.thePoolIsLargerThanTheAdmissionLimitPlusTheBackgroundJobsSoAdmittedWorkNeverWaitsForAConnection
+M18 admission switched off | the shipped configuration has no limit | CAUGHT | run 48, failed 2, errors 0
+      fails: AdmissionConfigTest.theAdmissionLimitIsOnAndTheWaitIsShortAndRetryAfterIsAtLeastASecond
+      fails: AdmissionConfigTest.theDefaultsUsedWhenNothingIsConfiguredAreTheSameSafeValues
+M19 unstored turn not flagged | a failed save is again invisible to the caller | CAUGHT | run 48, failed 3, errors 0
+      fails: ChatServiceStoreFailureTest.aFailedLogWriteIsReportedTheSameWay
+      fails: ChatServiceStoreFailureTest.aFailedSaveKeepsTheCommitSwitchSemanticsTheCallerGetsTheReplyAndTheDeadlineCannotCancelAfterwards
+      fails: ChatServiceStoreFailureTest.aFailedSessionSaveStillAnswersButTheResultSaysSoAndItIsLoggedAsAnErrorAndCounted
+M20 unstored turn not counted | a failed save is again invisible to the operator | CAUGHT | run 48, failed 3, errors 0
+      fails: ChatServiceStoreFailureTest.aFailedLogWriteIsReportedTheSameWay
+      fails: ChatServiceStoreFailureTest.aFailedSessionSaveStillAnswersButTheResultSaysSoAndItIsLoggedAsAnErrorAndCounted
+      fails: ChatServiceStoreFailureTest.theCounterCountsEveryTurnThatWasNotStored
+M21 session failure only a WARN | the old WARN-level log for the session save | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatServiceStoreFailureTest.aFailedSessionSaveStillAnswersButTheResultSaysSoAndItIsLoggedAsAnErrorAndCounted
+M22 log failure only a WARN | the old WARN-level log for the conversation log | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatServiceStoreFailureTest.aFailedLogWriteIsReportedTheSameWay
+M23 log write skipped after a session failure | one failed write skips the other | CAUGHT | run 48, failed 1, errors 0
+      fails: ChatServiceStoreFailureTest.theLogIsStillWrittenWhenTheSessionSaveFailed
+M24 a failed save becomes a thrown error | the 503 alternative: break the commit-switch contract (stored and answered 503 can both happen) | CAUGHT | run 48, failed 0, errors 4
+      fails: ChatServiceStoreFailureTest.aFailedSaveKeepsTheCommitSwitchSemanticsTheCallerGetsTheReplyAndTheDeadlineCannotCancelAfterwards
+      fails: ChatServiceStoreFailureTest.aFailedSessionSaveStillAnswersButTheResultSaysSoAndItIsLoggedAsAnErrorAndCounted
+      fails: ChatServiceStoreFailureTest.theCounterCountsEveryTurnThatWasNotStored
+      fails: ChatServiceStoreFailureTest.theLogIsStillWrittenWhenTheSessionSaveFailed
+restored, git status clean: False
+survived: none
