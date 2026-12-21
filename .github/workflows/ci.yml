@@ -143,6 +143,9 @@ jobs:
             if [ -s grype-report.txt ]; then head -c 60000 grype-report.txt; else echo "(no report was produced)"; fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # The summary page needs a sign-in and the artifact is a download; the log can be read with `gh run view --log`.
+          echo "----- Grype report (also in the run summary and the artifact) -----"
+          if [ -s grype-report.txt ]; then cat grype-report.txt; else echo "(no report was produced)"; fi
       - name: Keep the scan report
         if: always()
         uses: actions/upload-artifact@v7
