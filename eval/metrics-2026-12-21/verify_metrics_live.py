@@ -119,7 +119,8 @@ def main():
         check("M4 four chats -> rag_chat_answers_total == 4 and latency count == 4", n_ans == 4 and n_lat == 4, f"answers={n_ans} latency_count={n_lat}")
         check("M4b latency has histogram buckets (p95 can be computed by the monitoring system)",
               val(t1, "rag_chat_latency_seconds_bucket", le="+Inf") == 4.0)
-        check("M4c question text never appears in the metrics", not re.search(r"earthquake|deductible|flood", t1, re.I))
+        check("M4c question text never appears in the metrics (the whole questions, and their distinctive words)",
+              not any(q.lower() in t1.lower() for q in qs) and not re.search(r"earthquake|deductible|flood|collision|file a claim", t1, re.I))
 
         # ---- M5: one streamed chat records a time to first token; sync chats do not
         s, _, sse = http("POST", "/v1/chat", {"message": "What does comprehensive cover?", "context": {"state": "CA", "product": "auto"}},
@@ -159,6 +160,21 @@ def main():
         check("M7b nothing in flight or waiting afterwards", val(t4, "rag_admission_in_flight") == 0 and val(t4, "rag_admission_waiting") == 0)
         check("M7c answers counted == 4 + 1 + admitted burst answers (a 429 is not an answer)",
               val(t4, "rag_chat_answers_total") == 5 + seen[200], f"answers={val(t4, 'rag_chat_answers_total')} expected={5 + seen[200]}")
+        # ---- M10: Boot's request timer is what a CALLER waited, refusals included; it has the histogram buckets the chat timer cannot give
+        sync200 = val(t4, "http_server_requests_seconds_count", uri="/v1/chat/sync", status="200")
+        sync429 = val(t4, "http_server_requests_seconds_count", uri="/v1/chat/sync", status="429") or 0
+        check("M10 http_server_requests counts every sync chat the callers made, by status (200 = 4 + admitted burst, 429 = refused burst)",
+              sync200 == 4 + seen[200] and sync429 == seen[429], f"200: {sync200} (callers {4 + seen[200]}), 429: {sync429} (callers {seen[429]})")
+        check("M10b the streamed chat is in it too, under /v1/chat",
+              val(t4, "http_server_requests_seconds_count", uri="/v1/chat", status="200") == 1.0)
+        check("M10c it has histogram buckets (le=0.5 and +Inf) so a percentile can be computed",
+              val(t4, "http_server_requests_seconds_bucket", uri="/v1/chat/sync", status="200", le="0.5") is not None
+              and val(t4, "http_server_requests_seconds_bucket", uri="/v1/chat/sync", status="200", le="+Inf") == sync200)
+        check("M10d the route label never holds what a caller typed (unknown paths collapse to one value)",
+              (http("GET", "/v1/no-such-path-" + secrets.token_hex(6))[0] == 404)
+              and not re.search(r'uri="[^"]*no-such-path', scrape()))
+        check("M10e no deadline stops were counted in a healthy run",
+              val(scrape(), "rag_chat_deadline_exceeded_total") in (None, 0.0))
         series = sum(1 for l in t4.splitlines() if l and not l.startswith("#"))
         check("M8 the whole scrape is small (series count below 800)", series < 800, f"{series} samples, {len(t4)} bytes")
         errs = [l for l in open(logpath, errors="replace") if " ERROR " in l]

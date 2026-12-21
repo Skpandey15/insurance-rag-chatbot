@@ -80,4 +80,13 @@ class MetricsControllerTest {
         // ... and the discovery page ({"_links":...} at /actuator) is off too: with exposure alone it was still served (live check M2)
         assertThat(p.getProperty("management.endpoints.web.discovery.enabled")).isEqualTo("false");
     }
+
+    @Test
+    void theRequestTimerHasTheBucketsThatLetThe95thPercentileBeComputed() {
+        var props = new org.springframework.beans.factory.config.YamlPropertiesFactoryBean();
+        props.setResources(new org.springframework.core.io.ClassPathResource("application.yml"));
+        // Without these there is a count and a sum for http_server_requests_seconds, and no percentile can be computed from it.
+        assertThat(props.getObject().getProperty("management.metrics.distribution.slo.http.server.requests"))
+                .isEqualTo("50ms,100ms,250ms,500ms,1s,2s,5s,10s,20s,30s");
+    }
 }

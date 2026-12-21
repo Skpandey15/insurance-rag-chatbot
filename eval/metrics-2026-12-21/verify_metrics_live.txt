@@ -6,13 +6,18 @@ PASS M3c the admission limit meter reads the configured 1
 PASS M3d no Claude breaker or budget meters in search mode
 PASS M4 four chats -> rag_chat_answers_total == 4 and latency count == 4  [answers=4.0 latency_count=4.0]
 PASS M4b latency has histogram buckets (p95 can be computed by the monitoring system)
-PASS M4c question text never appears in the metrics
+PASS M4c question text never appears in the metrics (the whole questions, and their distinctive words)
 PASS M5 one streamed chat -> first_token count == 1 (sync chats are not in it)  [status=200 count=1.0]
 PASS M6 thumbs up and down are counted; a bad rating or unknown message is not  [(200, 200, 400, 400)]
 PASS M7 burst of 16 on one slot: some refused, only 200/429 seen, server counters == callers' counts  [callers={429: 15, 200: 1} admitted+1 shed+15]
 PASS M7b nothing in flight or waiting afterwards
 PASS M7c answers counted == 4 + 1 + admitted burst answers (a 429 is not an answer)  [answers=6.0 expected=6]
-PASS M8 the whole scrape is small (series count below 800)  [379 samples, 49802 bytes]
+PASS M10 http_server_requests counts every sync chat the callers made, by status (200 = 4 + admitted burst, 429 = refused burst)  [200: 5.0 (callers 5), 429: 15.0 (callers 15)]
+PASS M10b the streamed chat is in it too, under /v1/chat
+PASS M10c it has histogram buckets (le=0.5 and +Inf) so a percentile can be computed
+PASS M10d the route label never holds what a caller typed (unknown paths collapse to one value)
+PASS M10e no deadline stops were counted in a healthy run
+PASS M8 the whole scrape is small (series count below 800)  [478 samples, 67681 bytes]
 PASS M9 no ERROR line in the application log  [0 error lines]
 
-16 of 16 checks passed
+21 of 21 checks passed

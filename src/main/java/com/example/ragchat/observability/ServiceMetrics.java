@@ -44,6 +44,9 @@ public class ServiceMetrics implements SmartInitializingSingleton {
     }
 
     void bindTo(MeterRegistry registry) {
+        // Gauge.builder(name, Supplier) holds the supplier STRONGLY in Micrometer 1.18 (read from its bytecode; ServiceMetricsTest checks it after
+        // garbage collection). Gauge.builder(name, object, function) holds the object only WEAKLY and reads NaN once it is collected, so a gauge
+        // here must either use the Supplier form or read a long-lived Spring bean, as the ones below do.
         Gauge.builder("rag.admission.limit", () -> number(admission.snapshot(), "limit"))
                 .description("Most chat requests answered at once on this pod (0 = no limit)").register(registry);
         Gauge.builder("rag.admission.in_flight", () -> number(admission.snapshot(), "inFlight"))

@@ -109,4 +109,42 @@ class ServiceMetricsTest {
         assertThat(gauge("rag.llm.daily_tokens.limit")).isZero();
         assertThat(gauge("rag.llm.daily_tokens.used")).isZero();
     }
+
+    @Test
+    void theAdmissionGaugesStillReadTheGateAfterGarbageCollection() throws Exception {
+        // Sourcery feared that gauges built from a lambda go NaN after a collection. In Micrometer 1.18 they do not (the Supplier form is held
+        // strongly), and this test pins that: it would fail on a Micrometer that changed it, or on a gauge written in the weak form.
+        ChatAdmission admission = admission(2, 0);
+        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        var held = admission.tryAdmit().orElseThrow();
+        // Control: a gauge on an object nothing else holds, which Micrometer holds weakly. If the collector does not clear it in 20 tries the
+        // test cannot tell anything and is skipped rather than passing on nothing.
+        io.micrometer.core.instrument.Gauge.builder("control.weak", new Object(), o -> 1).register(registry);
+        boolean collected = false;
+        for (int i = 0; i < 20 && !collected; i++) {
+            System.gc();
+            Thread.sleep(25);
+            collected = Double.isNaN(gauge("control.weak"));
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(collected, "the garbage collector did not clear the control gauge; nothing can be concluded");
+
+        assertThat(gauge("rag.admission.limit")).isEqualTo(2);
+        assertThat(gauge("rag.admission.in_flight")).isEqualTo(1);
+        assertThat(gauge("rag.admission.waiting")).isZero();
+        held.release();
+    }
+
+    @Test
+    void inFlightIsReportedEvenWhenThereIsNoLimit() {
+        ChatAdmission admission = admission(0, 0);
+        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        var one = admission.tryAdmit().orElseThrow();
+        var two = admission.tryAdmit().orElseThrow();
+
+        assertThat(gauge("rag.admission.limit")).isZero();
+        assertThat(gauge("rag.admission.in_flight")).isEqualTo(2);
+        one.release();
+        two.release();
+        assertThat(gauge("rag.admission.in_flight")).isZero();
+    }
 }

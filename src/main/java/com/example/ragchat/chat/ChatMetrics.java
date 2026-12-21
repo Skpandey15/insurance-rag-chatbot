@@ -18,9 +18,18 @@ import org.springframework.stereotype.Component;
  * <p>Every tag value comes from a closed set (an enum name, true/false, a model name that is checked, or a fixed word), never from
  * what a customer typed, so the number of time series cannot grow with traffic.
  *
- * <p>What this does NOT cover, on purpose, so nobody reads a dashboard wrongly: the latency timer sees only turns that
- * completed. A request refused with 429 (see ChatAdmission) or stopped at its deadline never reaches it; the refusals have their own
- * counter (rag.admission.shed, bound by ServiceMetrics), the deadline ones do not have one yet.
+ * <p>What this does NOT cover, on purpose, so nobody reads a dashboard wrongly: {@code rag.chat.latency} is the time the service spent
+ * producing a turn that completed. It leaves out the wait for an admission slot, the time before the request reached the controller
+ * and the saving of the turn afterwards, and it never sees a request that was refused with 429 or stopped at its deadline. What a
+ * CALLER waited, refusals and failures included, is Spring Boot's {@code http_server_requests_seconds} (by route, status and outcome;
+ * given histogram buckets in application.yml); use that one for a latency objective and this one to see where the time inside went.
+ * A refusal also has its own counter (rag.admission.shed, bound by ServiceMetrics), and a request stopped at its deadline has
+ * {@code rag.chat.deadline_exceeded}, which also counts the streamed ones (those end as HTTP 200 with an error event, so the status
+ * alone would hide them).
+ *
+ * <p>Tokens are counted from completed results. If Claude streams part of an answer and then fails, the tokens it used before failing
+ * are not known to this class (the fallback answer reports its own, zero), so the token total can UNDERSTATE what was spent; the invoice
+ * is the authority. Claude mode has not been run yet, so this has never been compared with a real bill.
  */
 @Component
 public class ChatMetrics {
@@ -57,7 +66,7 @@ public class ChatMetrics {
                 .register(registry)
                 .increment();
         Timer.builder("rag.chat.latency")
-                .description("Time to finish a turn that produced a result (refused and timed-out requests are not in it)")
+                .description("Service time of a turn that produced a result: after admission, before the turn is saved (callers' time: http_server_requests_seconds)")
                 .tag("decision", decision)
                 .publishPercentileHistogram()
                 .minimumExpectedValue(Duration.ofMillis(1))
@@ -84,6 +93,15 @@ public class ChatMetrics {
                     .register(registry)
                     .increment(n);
         }
+    }
+
+    /** A request was stopped at its deadline; {@code endpoint} is "stream" or "sync" (a closed set). */
+    public void deadlineExceeded(String endpoint) {
+        Counter.builder("rag.chat.deadline_exceeded")
+                .description("Chat requests stopped at their deadline (streamed ones end as HTTP 200 with an error event)")
+                .tag("endpoint", "sync".equals(endpoint) ? "sync" : "stream")
+                .register(registry)
+                .increment();
     }
 
     /** The first token of a streamed answer left for the client {@code nanos} after the request arrived. */

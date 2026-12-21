@@ -108,4 +108,17 @@ class ChatMetricsTest {
         assertThat(t.count()).isEqualTo(2);
         assertThat(t.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS)).isEqualTo(300);
     }
+
+    @Test
+    void deadlineStopsAreCountedPerEndpointFromAClosedSet() {
+        ChatMetrics metrics = new ChatMetrics(registry);
+        metrics.deadlineExceeded("stream");
+        metrics.deadlineExceeded("sync");
+        metrics.deadlineExceeded("sync");
+        metrics.deadlineExceeded("anything a caller could make up");   // never becomes a tag value
+
+        assertThat(count("rag.chat.deadline_exceeded", "endpoint", "sync")).isEqualTo(2);
+        assertThat(count("rag.chat.deadline_exceeded", "endpoint", "stream")).isEqualTo(2);
+        assertThat(registry.find("rag.chat.deadline_exceeded").counters()).hasSize(2);
+    }
 }

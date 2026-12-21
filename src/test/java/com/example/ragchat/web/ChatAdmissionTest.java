@@ -149,11 +149,14 @@ class ChatAdmissionTest {
     @Test
     void aLimitOfZeroSwitchesTheGateOff() {
         ChatAdmission g = gate(0, 0);
+        java.util.List<ChatAdmission.Permit> held = new java.util.ArrayList<>();
         for (int i = 0; i < 1000; i++) {
-            assertThat(g.tryAdmit()).isPresent();
+            held.add(g.tryAdmit().orElseThrow());
         }
+        assertThat(g.shedTotal()).as("a limit of 0 never refuses").isZero();
+        assertThat(g.inFlight()).as("the requests are still counted, so the metric is honest").isEqualTo(1000);
+        held.forEach(ChatAdmission.Permit::release);
         assertThat(g.inFlight()).isZero();
-        assertThat(g.shedTotal()).isZero();
     }
 
     @Test
@@ -179,5 +182,48 @@ class ChatAdmissionTest {
         assertThat(new ChatAdmission(8, 0, 0, System::nanoTime, l -> {}).retryAfterSeconds()).isEqualTo(1);
         assertThat(new ChatAdmission(8, 0, -5, System::nanoTime, l -> {}).retryAfterSeconds()).isEqualTo(1);
         assertThat(new ChatAdmission(8, 0, 7, System::nanoTime, l -> {}).retryAfterSeconds()).isEqualTo(7);
+    }
+
+    @Test
+    void withNoLimitTheRequestsBeingAnsweredAreStillCounted() {
+        // A pod with max-concurrent-chats = 0 lets everything in, and its in-flight gauge used to read 0 however busy it was.
+        ChatAdmission g = gate(0, 0);
+        var a = g.tryAdmit().orElseThrow();
+        var b = g.tryAdmit().orElseThrow();
+        var c = g.tryAdmit().orElseThrow();
+        assertThat(g.inFlight()).isEqualTo(3);
+        assertThat(g.snapshot().get("inFlight")).isEqualTo(3);
+        b.release();
+        b.release();   // a second release frees nothing more
+        assertThat(g.inFlight()).isEqualTo(2);
+        a.release();
+        c.release();
+        assertThat(g.inFlight()).isZero();
+        assertThat(g.snapshot().get("admitted")).isEqualTo(3L);
+    }
+
+    @Test
+    void inFlightNeverReadsAboveTheLimitWhileSlotsAreTakenAndGivenBackConcurrently() throws Exception {
+        ChatAdmission g = gate(3, 50);
+        java.util.concurrent.atomic.AtomicInteger highest = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread watcher = new Thread(() -> {
+            while (!stop.get()) {
+                highest.accumulateAndGet(g.inFlight(), Math::max);
+            }
+        });
+        watcher.start();
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 400; i++) {
+                pool.submit(() -> g.tryAdmit().ifPresent(p -> {
+                    Thread.onSpinWait();
+                    p.release();
+                }));
+            }
+        }
+        stop.set(true);
+        watcher.join();
+        assertThat(highest.get()).isLessThanOrEqualTo(3);
+        assertThat(g.inFlight()).isZero();
     }
 }
