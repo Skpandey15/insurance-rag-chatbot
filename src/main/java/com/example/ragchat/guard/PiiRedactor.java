@@ -6,6 +6,11 @@ import org.springframework.stereotype.Component;
 /**
  * Regex-based PII redaction applied BEFORE text reaches the LLM, the logs or the database
  * (design doc, section 7). Regexes catch the obvious formats; a production system would add an NER model.
+ *
+ * <p>What it covers: SSNs, card numbers, e-mail addresses, policy and claim ids, US phone numbers, dates of birth (only when a
+ * birth word such as "born" or "DOB" comes right before the date, so ordinary dates in questions are left alone) and US-style
+ * street addresses and PO boxes. What it does NOT cover: people's names, which need an NER model (a new dependency or model
+ * download), addresses outside the US street format, and a date of birth written without a birth word before it.
  */
 @Component
 public class PiiRedactor {
@@ -20,6 +25,30 @@ public class PiiRedactor {
     private static final Pattern PHONE =
             Pattern.compile("(?<!\\d)(?:\\+?1[\\s.-]?)?\\(?\\d{3}\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{4}(?!\\d)");
 
+    private static final String MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+            + "|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+    private static final String DATE = "(?:\\d{1,2}[/.-]\\d{1,2}[/.-](?:\\d{4}|\\d{2})"                        // 03/04/1985, 3-4-85
+            + "|\\d{4}-\\d{1,2}-\\d{1,2}"                                                          // 1985-03-04
+            + "|" + MONTH + "\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}"                            // March 4, 1985
+            + "|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?" + MONTH + "\\.?,?\\s+\\d{4})";              // 4th of March 1985
+    // A date is only treated as a birth date when a birth word leads into it ("born on", "DOB:", "date of birth is").
+    private static final Pattern DOB = Pattern.compile("(?i)\\b((?:d\\.?o\\.?b\\.?|date\\s+of\\s+birth|birth\\s?date|birthday|born)"
+            + "(?:\\s+(?:is|was|on))?\\s*[:=(-]?\\s*)" + DATE + "\\b");
+
+    // "123 Main Street", "4500 N. Oak Ave Apt 12", optionally followed by ", Springfield, IL 62704". The words between the number
+    // and the street word must not be everyday words ("30 days after the Court order" is not an address).
+    private static final String NOT_A_STREET_NAME = "(?!(?:of|the|in|to|a|an|on|for|and|or|per|at|by|with|from|than|that|this|these|"
+            + "those|after|before|within|over|under|up|off|is|are|was|were|day|days|year|years|month|months|week|weeks|hour|hours|"
+            + "mile|miles|feet|foot|driver|drivers|vehicle|vehicles|car|cars|claim|claims|payment|payments|policy|policies|people|"
+            + "person|persons|time|times|percent|dollar|dollars|point|points)\\b)";
+    private static final String STREET_WORD = "(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|court|ct|way|place|pl|"
+            + "terrace|ter|circle|cir|parkway|pkwy|highway|hwy|trail|trl|square|sq)";
+    private static final Pattern STREET_ADDRESS = Pattern.compile("(?i)\\b\\d{1,6}[a-z]?\\s+(?:" + NOT_A_STREET_NAME
+            + "[a-z0-9'.-]+\\s+){1,4}?" + STREET_WORD + "\\b\\.?"
+            + "(?:,?\\s*(?:apt|apartment|unit|suite|ste|#)\\.?\\s*[a-z0-9-]+)?"
+            + "(?:,\\s*[a-z][a-z .'-]*,\\s*[a-z]{2}\\s+\\d{5}(?:-\\d{4})?)?");
+    private static final Pattern PO_BOX = Pattern.compile("(?i)\\bP\\.?\\s?O\\.?\\s+Box\\s+\\d+\\b");
+
     public String redact(String text) {
         if (text == null || text.isEmpty()) {
             return text;
@@ -29,6 +58,9 @@ public class PiiRedactor {
         t = EMAIL.matcher(t).replaceAll("[EMAIL]");
         t = POLICY_OR_CLAIM_ID.matcher(t).replaceAll("$1 [ID]");
         t = PHONE.matcher(t).replaceAll("[PHONE]");
+        t = DOB.matcher(t).replaceAll("$1[DOB]");
+        t = STREET_ADDRESS.matcher(t).replaceAll("[ADDRESS]");
+        t = PO_BOX.matcher(t).replaceAll("[ADDRESS]");
         return t;
     }
 }
