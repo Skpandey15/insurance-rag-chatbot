@@ -29,7 +29,7 @@ class TimeoutWiringTest {
 
     private static AppProperties appWithLlmTimeout(int seconds) {
         return new AppProperties(null, null, null, null, false, null, null, null, null,
-                new AppProperties.Llm("auto", "m", "low", 100, seconds, 3, 30));
+                new AppProperties.Llm("auto", "m", "low", 100, seconds, 3, 30), null);
     }
 
     private ApplicationContextRunner runner() {

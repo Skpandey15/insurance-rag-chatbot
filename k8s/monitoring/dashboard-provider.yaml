@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: chatbot
+    type: file
+    allowUiUpdates: false    # the dashboard is what is in git
+    options:
+      path: /etc/grafana/dashboards

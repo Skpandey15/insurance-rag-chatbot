@@ -51,6 +51,8 @@ spec:
             - { name: APP_LIMITS_TRUSTFORWARDEDFOR, value: "true" }
             - name: APP_ADMIN_TOKEN
               valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: admin-token } }
+            - name: APP_METRICS_TOKEN        # what Prometheus presents; reads /v1/admin/metrics and nothing else
+              valueFrom: { secretKeyRef: { name: rag-chatbot-monitoring, key: metrics-token, optional: true } }
             # Caller authentication is OFF in this cluster (there is no identity provider). To turn it on, only after EVERY pod
             # runs this image (an older pod has no authentication at all): APP_AUTH_MODE=jwt, the key from a Secret
             # (APP_AUTH_JWT_HMACSECRET, or APP_AUTH_JWT_PUBLICKEY with APP_AUTH_JWT_ALGORITHM=RS256), and set

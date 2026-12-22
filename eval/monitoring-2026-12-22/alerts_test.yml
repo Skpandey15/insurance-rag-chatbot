@@ -1,0 +1,109 @@
+# promtool test rules alerts_test.yml   (every alert: a case that fires it, and cases that must not)
+rule_files:
+  - ../../k8s/monitoring/alerts.yml
+evaluation_interval: 15s
+
+tests:
+  # A normal half hour: two copies, traffic, one stray server error in a hundred, no budget set. Nothing may fire.
+  - name: healthy
+    interval: 1m
+    input_series:
+      - { series: 'up{job="rag-chatbot",instance="a"}', values: '1x30' }
+      - { series: 'up{job="rag-chatbot",instance="b"}', values: '1x30' }
+      - { series: 'http_server_requests_seconds_count{job="rag-chatbot",uri="/v1/chat",status="200"}', values: '0+100x30' }
+      - { series: 'http_server_requests_seconds_count{job="rag-chatbot",uri="/v1/chat",status="500"}', values: '0+1x30' }
+      - { series: 'rag_admission_admitted_total{job="rag-chatbot"}', values: '0+100x30' }
+      - { series: 'rag_admission_shed_total{job="rag-chatbot"}', values: '0x30' }
+      - { series: 'rag_chat_turns_not_stored_total{job="rag-chatbot"}', values: '0x30' }
+      - { series: 'logback_events_total{job="rag-chatbot",level="error"}', values: '0x30' }
+      - { series: 'hikaricp_connections_pending{job="rag-chatbot"}', values: '0x30' }
+      - { series: 'rag_llm_breaker_open{job="rag-chatbot"}', values: '0x30' }
+      - { series: 'rag_llm_daily_tokens_used{job="rag-chatbot"}', values: '0+500x30' }
+      - { series: 'rag_llm_daily_tokens_limit{job="rag-chatbot"}', values: '0x30' }
+      - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="1.0"}', values: '0+10x30' }
+      - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="+Inf"}', values: '0+10x30' }
+    alert_rule_test:
+      - { eval_time: 30m, alertname: ChatbotDown, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotCopyMissing, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotServerErrors, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotLoggingErrors, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotRefusingAsBusy, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotSlowAnswers, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotTurnsNotSaved, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotWaitingForDatabase, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ClaudeBreakerOpen, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ClaudeTokenBudgetNearlySpent, exp_alerts: [] }
+
+  - name: one copy disappears
+    interval: 1m
+    input_series:
+      - { series: 'up{job="rag-chatbot",instance="a"}', values: '1x20' }
+      - { series: 'up{job="rag-chatbot",instance="b"}', values: '1 1 0x18' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: ChatbotCopyMissing, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: ChatbotCopyMissing
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "Only 1 of 2 copies is up." } }
+      - { eval_time: 10m, alertname: ChatbotDown, exp_alerts: [] }
+
+  - name: nothing can be scraped
+    interval: 1m
+    input_series:
+      - { series: 'up{job="rag-chatbot",instance="a"}', values: '0x10' }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: ChatbotDown, exp_alerts: [] }
+      - eval_time: 5m
+        alertname: ChatbotDown
+        exp_alerts:
+          - { exp_labels: { severity: critical }, exp_annotations: { summary: "No copy of the chatbot can be scraped." } }
+
+  - name: things go wrong
+    interval: 1m
+    input_series:
+      - { series: 'http_server_requests_seconds_count{job="rag-chatbot",uri="/v1/chat/sync",status="200"}', values: '0+10x30' }
+      - { series: 'http_server_requests_seconds_count{job="rag-chatbot",uri="/v1/chat/sync",status="500"}', values: '0+1x30' }
+      - { series: 'logback_events_total{job="rag-chatbot",level="error"}', values: '0+1x30' }
+      - { series: 'rag_admission_admitted_total{job="rag-chatbot"}', values: '0+10x30' }
+      - { series: 'rag_admission_shed_total{job="rag-chatbot"}', values: '0+2x30' }
+      - { series: 'rag_chat_turns_not_stored_total{job="rag-chatbot"}', values: '0 0 0 0 0 1x25' }
+      - { series: 'hikaricp_connections_pending{job="rag-chatbot"}', values: '3x30' }
+      - { series: 'rag_llm_breaker_open{job="rag-chatbot"}', values: '1x30' }
+      - { series: 'rag_llm_daily_tokens_used{job="rag-chatbot"}', values: '900x30' }
+      - { series: 'rag_llm_daily_tokens_limit{job="rag-chatbot"}', values: '1000x30' }
+      - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="10.0"}', values: '0x30' }
+      - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="30.0"}', values: '0+5x30' }
+      - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="+Inf"}', values: '0+5x30' }
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ChatbotServerErrors
+        exp_alerts:
+          - { exp_labels: { severity: critical }, exp_annotations: { summary: "More than 5% of chat and feedback requests fail with a server error." } }
+      - eval_time: 20m
+        alertname: ChatbotLoggingErrors
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "More than 5 ERROR log lines in 10 minutes." } }
+      - eval_time: 20m
+        alertname: ChatbotRefusingAsBusy
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "More than 5% of chats are turned away with 429 because the pods are busy." } }
+      - eval_time: 20m
+        alertname: ChatbotSlowAnswers
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "1 answer in 20 takes more than 10 seconds." } }
+      - eval_time: 7m
+        alertname: ChatbotTurnsNotSaved
+        exp_alerts:
+          - { exp_labels: { severity: critical }, exp_annotations: { summary: "Answers were given that could not be saved, so there is no record to explain them." } }
+      - eval_time: 20m
+        alertname: ChatbotWaitingForDatabase
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "Requests have been waiting for a database connection for 5 minutes." } }
+      - eval_time: 20m
+        alertname: ClaudeBreakerOpen
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "Claude keeps failing; answers come from search mode." } }
+      - eval_time: 20m
+        alertname: ClaudeTokenBudgetNearlySpent
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "A pod has spent more than 80% of its daily token budget." } }

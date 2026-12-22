@@ -52,7 +52,7 @@ class ChatServiceStoreFailureTest {
     @BeforeEach
     void setUp() {
         AppProperties props = new AppProperties(null, null, null, null, false, null, null, null,
-                new AppProperties.Chat(6, 30, 1000), null);
+                new AppProperties.Chat(6, 30, 1000), null, null);
         store = mock(SessionStore.class);
         when(store.getOrCreate(anyString())).thenReturn(new Session());
         conversations = mock(ConversationRepository.class);

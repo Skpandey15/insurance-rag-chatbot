@@ -11,7 +11,7 @@ class AdminAccessTest {
 
     private static AdminAccess withToken(String token) {
         // (docsDir, evalFile, lexiconFile, adminToken, ingestOnStartup, retrieval, chunking, chat, llm)
-        return new AdminAccess(new AppProperties(null, null, null, token, false, null, null, null, null, null));
+        return new AdminAccess(new AppProperties(null, null, null, token, false, null, null, null, null, null, null));
     }
 
     @Test

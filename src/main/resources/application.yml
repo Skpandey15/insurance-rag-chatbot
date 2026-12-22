@@ -71,6 +71,7 @@ spring:
 app:
   docs-dir: data/docs
   eval-file: eval/golden.tsv
+  metrics-token: ${APP_METRICS_TOKEN:}   # read-only: "Authorization: Bearer" on /v1/admin/metrics, nothing else (Prometheus)
   admin-token: ${APP_ADMIN_TOKEN:}   # unset = admin endpoints answer to localhost only; set = header X-Admin-Token required
   lexicon-file: data/lexicon.tsv   # customer words -> document words; empty disables query expansion
   ingest-on-startup: true

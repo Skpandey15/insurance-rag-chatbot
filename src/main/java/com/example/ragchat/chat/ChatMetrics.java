@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -55,16 +56,53 @@ public class ChatMetrics {
         return new ChatMetrics(new SimpleMeterRegistry());
     }
 
+    /**
+     * The answer, rating and deadline counters exist at zero from start-up. A series that first appears already at 1 shows no
+     * increase to Prometheus, so the first question after a deploy would be missing from the dashboard. Spring calls this, not the
+     * constructor: code that builds the class for itself sees only what it counted.
+     */
+    @PostConstruct
+    void startAtZero() {
+        for (String decision : DECISIONS) {
+            for (boolean degraded : new boolean[] {true, false}) {
+                for (boolean handoff : new boolean[] {true, false}) {
+                    answers(decision, degraded, handoff);
+                }
+            }
+        }
+        deadlines("stream");
+        deadlines("sync");
+        ratings("up");
+        ratings("down");
+    }
+
+    private Counter answers(String decision, boolean degraded, boolean handoff) {
+        return Counter.builder("rag.chat.answers")
+                .description("Turns answered, by decision, whether the answer came from search mode, and whether it was a hand-off")
+                .tag("decision", decision)
+                .tag("degraded", String.valueOf(degraded))
+                .tag("handoff", String.valueOf(handoff))
+                .register(registry);
+    }
+
+    private Counter deadlines(String endpoint) {
+        return Counter.builder("rag.chat.deadline_exceeded")
+                .description("Chat requests stopped at their deadline (streamed ones end as HTTP 200 with an error event)")
+                .tag("endpoint", endpoint)
+                .register(registry);
+    }
+
+    private Counter ratings(String rating) {
+        return Counter.builder("rag.feedback")
+                .description("Ratings given to answers")
+                .tag("rating", rating)
+                .register(registry);
+    }
+
     /** One finished turn. Called once per turn that produced a result, whatever the decision. */
     public void answered(ChatResult r) {
         String decision = r.decision() != null && DECISIONS.contains(r.decision()) ? r.decision() : "OTHER";   // Set.of(...).contains(null) throws
-        Counter.builder("rag.chat.answers")
-                .description("Turns answered, by decision, whether the answer came from search mode, and whether it was a hand-off")
-                .tag("decision", decision)
-                .tag("degraded", String.valueOf(r.degraded()))
-                .tag("handoff", String.valueOf(r.handoff()))
-                .register(registry)
-                .increment();
+        answers(decision, r.degraded(), r.handoff()).increment();
         Timer.builder("rag.chat.latency")
                 .description("Service time of a turn that produced a result: after admission, before the turn is saved (callers' time: http_server_requests_seconds)")
                 .tag("decision", decision)
@@ -97,11 +135,7 @@ public class ChatMetrics {
 
     /** A request was stopped at its deadline; {@code endpoint} is "stream" or "sync" (a closed set). */
     public void deadlineExceeded(String endpoint) {
-        Counter.builder("rag.chat.deadline_exceeded")
-                .description("Chat requests stopped at their deadline (streamed ones end as HTTP 200 with an error event)")
-                .tag("endpoint", "sync".equals(endpoint) ? "sync" : "stream")
-                .register(registry)
-                .increment();
+        deadlines("sync".equals(endpoint) ? "sync" : "stream").increment();
     }
 
     /** The first token of a streamed answer left for the client {@code nanos} after the request arrived. */
@@ -111,10 +145,6 @@ public class ChatMetrics {
 
     /** A customer rated an answer: 1 = thumbs up, -1 = thumbs down (the controller has already rejected other values). */
     public void feedback(int rating) {
-        Counter.builder("rag.feedback")
-                .description("Ratings given to answers")
-                .tag("rating", rating > 0 ? "up" : "down")
-                .register(registry)
-                .increment();
+        ratings(rating > 0 ? "up" : "down").increment();
     }
 }

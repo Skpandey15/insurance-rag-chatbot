@@ -1,0 +1,17 @@
+# Prometheus and Grafana for the chatbot, deployed by Argo CD with the rest of k8s/. A changed config file gives its ConfigMap a new
+# name, so the pod that reads it is replaced; a release that only changes the app leaves these two running, and keeps the history.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: rag-chatbot
+resources:
+  - prometheus.yaml
+  - grafana.yaml
+configMapGenerator:
+  - name: prometheus-config
+    files: [prometheus.yml, alerts.yml]
+  - name: grafana-datasources
+    files: [datasources.yaml]
+  - name: grafana-dashboard-provider
+    files: [dashboard-provider.yaml]
+  - name: grafana-dashboards
+    files: [chatbot.json]

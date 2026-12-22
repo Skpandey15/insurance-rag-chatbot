@@ -15,6 +15,7 @@ spec:
   clusterResourceWhitelist: []
   namespaceResourceWhitelist:
     - { group: "", kind: Service }
+    - { group: "", kind: ConfigMap }
     - { group: apps, kind: Deployment }
     - { group: apps, kind: StatefulSet }
     - { group: policy, kind: PodDisruptionBudget }

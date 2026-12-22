@@ -31,7 +31,7 @@ class HealthControllerTest {
     private static IndexReadiness done() {
         IndexReadiness r = new IndexReadiness();
         try {   // the same entry point the runner uses; with startup indexing off it marks the instance done
-            new IngestRunner(new com.example.ragchat.config.AppProperties(null, null, null, null, false, null, null, null, null, null), null, r)
+            new IngestRunner(new com.example.ragchat.config.AppProperties(null, null, null, null, false, null, null, null, null, null, null), null, r)
                     .run(null);
         } catch (Exception e) {
             throw new AssertionError(e);

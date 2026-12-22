@@ -25,7 +25,7 @@ class ChatServiceCommitGateTest {
 
     private static ChatService serviceOver(Session session) {
         AppProperties props = new AppProperties(null, null, null, null, false, null, null, null,
-                new AppProperties.Chat(6, 30, 1000), null);
+                new AppProperties.Chat(6, 30, 1000), null, null);
         SessionStore store = mock(SessionStore.class);
         when(store.getOrCreate(anyString())).thenReturn(session);
         return new ChatService(props, new PiiRedactor(), new IntentGuard(), mock(Retriever.class), mock(AnswerGate.class),
