@@ -228,6 +228,14 @@ echo "why" > HOLD && git add HOLD && git commit -m "Hold releases"
 git push
 ```
 
+**Going back past the hardening release of 2026-12-22 (#44)?** Its predecessors run the database and a start-up container as
+root, which the namespace now refuses: the database would stop and not come back. Lower the standard first, and raise it again
+afterwards:
+
+```bash
+kubectl --context k3d-platform label --overwrite namespace rag-chatbot pod-security.kubernetes.io/enforce=baseline
+```
+
 The `HOLD` file stops the next merge from deploying over the rollback (CI still publishes the image, and says it did not release it).
 Fix the problem on `main` through a pull request; just before merging the fix, lift the hold (`git rm HOLD && git commit -m unhold && git push`).
 To go forward again without a fix, revert your revert and lift the hold.

@@ -45,7 +45,8 @@ bill is the problem, switch to `search_only`. The hard limit on money is the spe
 
 1. First look, above. `GET /readyz` through `admin.sh` says whether the database is the problem.
 2. Did it start right after a merge? Roll back (README, "Roll back"). The previous release runs on the newer database
-   (migrations only add; checked in `eval/backup-2026-12-22/`).
+   (migrations only add; checked in `eval/backup-2026-12-22/`). Going back past release #44 needs the namespace standard
+   lowered first, or the database will not start (same README section).
 3. Otherwise the pods restart themselves on a failed liveness probe; read the log of the previous one with `logs <pod> --previous`.
 
 ## The app refuses requests as busy (`ChatbotRefusingAsBusy`, `ChatbotSlowAnswers`, `ChatbotWaitingForDatabase`)
