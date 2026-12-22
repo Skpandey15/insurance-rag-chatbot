@@ -178,6 +178,8 @@ How it works:
 - **What was tested is what runs.** The "Container image" job builds on arm64 (the cluster's architecture), scans the image, boots it and
   asks it a question. The release job loads that same image, without rebuilding, and pushes it to
   `ghcr.io/skpandey15/insurance-rag-chatbot`, tagged with the commit. The image is public and arm64 only.
+- **A failed image push is retried,** up to 4 tries. On 2026-12-22 one push failed with `unknown blob` and nothing was deployed until the
+  job was re-run by hand. If all 4 fail, the run goes red, the old version keeps running, and the job has to be re-run.
 - **Maven downloads are cached between image builds** (`.m2-seed/`, kept by CI and copied into the build). Maven Central answered the uncached
   build with HTTP 429 several times on 2026-12-22, and a failed image check means no deploy. A change to `pom.xml` or the `Dockerfile` still
   downloads what is new.
@@ -219,7 +221,8 @@ documentation says new packages start private; check its visibility if you set t
 
 ### What it does not cover
 - **The automated checks are the only gate.** `main` requires 0 approvals (there is one maintainer), so a change that passes the three
-  checks is running minutes later without anyone having read it. Administrators can also bypass the checks.
+  checks is running minutes later without anyone having read it. Administrators cannot merge past the checks either, though they can
+  switch that rule off.
 - **The `deploy` branch has no checks.** Anyone with write access to the repository can push to it and the cluster will run it. Only
   force-push and deletion are blocked there.
 - **Rollback restores the image and manifests, not the database.** Flyway migrations are not undone, so a migration must keep the
