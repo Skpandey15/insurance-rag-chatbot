@@ -1,6 +1,7 @@
 server:
   port: 8765                # not 8080/8089: those are commonly taken (e.g. by Docker/Colima port forwards)
   address: ${SERVER_ADDRESS:127.0.0.1}   # containers set 0.0.0.0; /v1/admin/* is protected separately (see app.admin-token)
+  shutdown: graceful        # on SIGTERM stop taking requests and finish the ones in flight, up to the time below
 
 # Metrics (Micrometer, Prometheus text format). The ONLY way out is GET /v1/admin/metrics, which sits under the admin guard and is
 # not routed by the ingress. Spring Boot's actuator endpoints are switched off on purpose: "exclude *" leaves none on the web,
@@ -29,6 +30,11 @@ management:
 spring:
   application:
     name: insurance-rag-chatbot
+  lifecycle:
+    # How long requests in flight get to finish when the app is told to stop. Longer than app.timeouts.request-deadline-seconds, so
+    # a restart cuts off nothing that would otherwise have been answered. k8s/app.yaml gives the pod more than this plus its preStop
+    # pause (ShutdownSettingsTest keeps the three in step).
+    timeout-per-shutdown-phase: 50s
   datasource:
     url: jdbc:postgresql://localhost:5433/ragchat
     username: rag           # local dev container only (see README)
@@ -40,6 +46,8 @@ spring:
       # retention purge each hold a lock connection AND a transaction connection (2 + 2 = 4), and /readyz, feedback and the admin
       # endpoints need a few more. 8 + 4 + 4 = 16, so admitted work never waits for a connection. Do not raise max-concurrent-chats
       # without raising this (AdmissionConfigTest checks it).
+      # A request gives its slot back while it waits for Claude, and saves its turn afterwards without one. There are at most
+      # max-concurrent-llm-calls (8) of those, each for milliseconds: 8 + 8 = 16, the background jobs' 4 being rarely in use.
       # Cost: every instance keeps 16 connections open; Postgres allows 100 by default, so about 5 instances.
       maximum-pool-size: 16
       connection-timeout: 3000   # fail fast (default 30s) so a database outage gives a quick 503, not a 30s hang
@@ -95,7 +103,8 @@ app:
     # throughput stops growing at 4 answers in flight (124/s at 4, 127 at 8, 129 at 16) and p95 grows with the number in
     # flight (54 ms at 4, 107 ms at 8, 196 ms at 16, 1.06 s at 64). 8 = two per CPU: the same throughput as 4, a little slack for
     # the database round trips, p95 about 0.1 s. Re-derive when the pod's CPU count changes (about two per CPU). In Claude mode
-    # a request also waits for the model, so the right number is higher: NOT measured. 0 = off.
+    # a request hands its slot back before it waits for the model (max-concurrent-llm-calls limits that), so this number stays
+    # about CPU work in both modes. 0 = off.
     max-concurrent-chats: 8       # 0 = off; a negative number fails the start (it would silently switch the protection off)
     # The owner chose 1000 ms after the measured comparison (eval/load-test-2026-12-22/NOTES.md): nothing is refused up to 64
     # callers at once (p95 0.5 s), and a request that had to wait is answered after about a second at saturation. 250 ms

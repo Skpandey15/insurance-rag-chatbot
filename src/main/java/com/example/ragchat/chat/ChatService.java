@@ -270,6 +270,11 @@ public class ChatService {
      * @throws ConversationAccessException when the conversation belongs to someone else (or to nobody)
      */
     public ChatResult chat(ChatRequest req, String owner, Consumer<String> onToken) {
+        return chat(req, owner, onToken, () -> { });
+    }
+
+    /** @param beforeModelCall run when the request starts to wait for a remote model; see {@link LlmRequest} */
+    public ChatResult chat(ChatRequest req, String owner, Consumer<String> onToken, Runnable beforeModelCall) {
         long started = System.nanoTime();
         if (req == null || req.message() == null || req.message().isBlank()) {
             throw new IllegalArgumentException("message is required");
@@ -285,6 +290,8 @@ public class ChatService {
             bindOwner(session, convId, owner, req.conversationId() != null && !req.conversationId().isBlank(), conversations::findOwner);
         }
         if (req.context() != null) {
+            requireShortWord(req.context().state(), "context.state", 2);
+            requireShortWord(req.context().product(), "context.product", 20);
             session.setContext(req.context().state(), req.context().product());
         }
         // A state or product named in the question wins over the profile for this question (see QuestionScope).
@@ -299,7 +306,7 @@ public class ChatService {
         ChatResult result;
 
         if (plan.decision() == Decision.ANSWER) {
-            result = answer(plan, convId, messageId, state, product, history, onToken, started);
+            result = answer(plan, convId, messageId, state, product, history, onToken, started, beforeModelCall);
         } else {
             String reply = cannedReply(plan.decision());
             onToken.accept(reply);
@@ -379,6 +386,20 @@ public class ChatService {
     }
 
     /**
+     * A state or product from the client is stored and used as a search filter, so it has to look like one: a few letters.
+     * A value that matches no document is allowed (it simply finds nothing).
+     */
+    private static void requireShortWord(String value, String field, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        String v = value.strip();
+        if (v.length() > maxLength || !v.chars().allMatch(c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+            throw new IllegalArgumentException(field + " must be up to " + maxLength + " letters");
+        }
+    }
+
+    /**
      * Saves the conversation state. Returns false (after logging at ERROR) when it could not be saved.
      *
      * <p><b>Why a failed save does not turn the answer into a 503</b> (decided 2026-12-22 after the load test found 57 turns
@@ -412,11 +433,12 @@ public class ChatService {
 
     private ChatResult answer(
             Plan plan, String convId, String messageId, String state, String product,
-            List<Turn> history, Consumer<String> onToken, long started) {
+            List<Turn> history, Consumer<String> onToken, long started, Runnable beforeModelCall) {
         List<RetrievedChunk> sources = plan.retrieval().chunks();
         String userMessage = buildUserMessage(plan.safeQuestion(), sources, state, product);
         checkNotCancelled();   // do not start a Claude call (and pay for it) for a request nobody is waiting for
-        LlmResult r = llm.generate(new LlmRequest(SYSTEM_PROMPT, withoutCitationMarkers(history), userMessage, sources), onToken);
+        LlmResult r = llm.generate(
+                new LlmRequest(SYSTEM_PROMPT, withoutCitationMarkers(history), userMessage, sources, beforeModelCall), onToken);
 
         String text = r.text();
         if (r.refused() || text == null || text.isBlank()) {

@@ -37,6 +37,7 @@ class ClaudeFailureFallbackTest {
     private final CountDownLatch received = new CountDownLatch(1);
     private final AtomicInteger calls = new AtomicInteger();
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+    private final DailyTokenBudget budget = new DailyTokenBudget(100_000, Clock.systemUTC());
     private HttpServer server;
 
     @AfterEach
@@ -68,7 +69,7 @@ class ClaudeFailureFallbackTest {
         var claude = new ClaudeLlmClient(cfg, AnthropicOkHttpClient.builder()
                 .apiKey("test-key")
                 .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()));
-        return new ResilientLlmClient(claude, new ExtractiveLlmClient(), breaker);
+        return new ResilientLlmClient(claude, new ExtractiveLlmClient(), breaker, 0, 0, budget);
     }
 
     private static CircuitBreaker breaker(int threshold) {
@@ -154,6 +155,7 @@ class ClaudeFailureFallbackTest {
 
         assertThat(shown.toString()).startsWith("Partial ").contains("The answer was interrupted");
         assertThat(breaker.allowRequest()).isFalse();
+        assertThat(budget.used()).as("1 input token, plus the 8 characters streamed at 4 a token").isEqualTo(3);
     }
 
     @Test

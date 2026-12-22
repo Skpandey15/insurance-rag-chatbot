@@ -35,7 +35,7 @@ class ChatControllerMetricsTest {
         CountDownLatch emitterReady = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(1);
         SseEmitter[] holder = new SseEmitter[1];
-        when(chat.chat(any(ChatRequest.class), any(), any())).thenAnswer(inv -> {
+        when(chat.chat(any(ChatRequest.class), any(), any(), any())).thenAnswer(inv -> {
             try {
                 assertThat(emitterReady.await(10, TimeUnit.SECONDS)).isTrue();
                 beforeTokens.accept(holder[0]);
@@ -48,7 +48,7 @@ class ChatControllerMetricsTest {
                 finished.countDown();
             }
         });
-        holder[0] = controller.chat(new ChatRequest(null, "How do I file a claim?", null), null);
+        holder[0] = controller.chat(new ChatRequest(null, "How do I file a claim?", null), null, null);
         emitterReady.countDown();
         assertThat(finished.await(10, TimeUnit.SECONDS)).as("the request ran to its end").isTrue();
         Thread.sleep(50);   // the controller's own bookkeeping after the service returns
@@ -80,13 +80,13 @@ class ChatControllerMetricsTest {
     @Test
     void aSyncRequestStoppedAtItsDeadlineIsCountedAndStillAnswered503ByTheHandler() {
         var slow = new ChatController(chat, new RequestDeadline(100), new ChatMetrics(registry));
-        when(chat.chat(any(ChatRequest.class), any(), any())).thenAnswer(inv -> {
+        when(chat.chat(any(ChatRequest.class), any(), any(), any())).thenAnswer(inv -> {
             Thread.sleep(5_000);
             return null;
         });
 
         org.junit.jupiter.api.Assertions.assertThrows(RequestDeadlineException.class,
-                () -> slow.chatSync(new ChatRequest(null, "How do I file a claim?", null), null));
+                () -> slow.chatSync(new ChatRequest(null, "How do I file a claim?", null), null, null));
 
         assertThat(deadlines("sync")).isEqualTo(1);
         assertThat(deadlines("stream")).isZero();
@@ -95,12 +95,12 @@ class ChatControllerMetricsTest {
     @Test
     void aStreamedRequestStoppedAtItsDeadlineIsCountedEvenThoughItsStatusIs200() throws Exception {
         var slow = new ChatController(chat, new RequestDeadline(100), new ChatMetrics(registry));
-        when(chat.chat(any(ChatRequest.class), any(), any())).thenAnswer(inv -> {
+        when(chat.chat(any(ChatRequest.class), any(), any(), any())).thenAnswer(inv -> {
             Thread.sleep(5_000);
             return null;
         });
 
-        slow.chat(new ChatRequest(null, "How do I file a claim?", null), null);
+        slow.chat(new ChatRequest(null, "How do I file a claim?", null), null, null);
         long until = System.nanoTime() + 10_000_000_000L;
         while (deadlines("stream") == 0 && System.nanoTime() < until) {
             Thread.sleep(10);
@@ -112,10 +112,10 @@ class ChatControllerMetricsTest {
 
     @Test
     void aRequestThatFinishesInTimeCountsNoDeadline() {
-        when(chat.chat(any(ChatRequest.class), any(), any())).thenReturn(
+        when(chat.chat(any(ChatRequest.class), any(), any(), any())).thenReturn(
                 new ChatResult("c", "m", "a", List.of(), false, false, true, 0.7, "ANSWER", "extractive", 5, 0, 0, true));
 
-        controller.chatSync(new ChatRequest(null, "How do I file a claim?", null), null);
+        controller.chatSync(new ChatRequest(null, "How do I file a claim?", null), null, null);
 
         assertThat(deadlines("sync")).isZero();
         assertThat(registry.find("rag.chat.deadline_exceeded").counter()).isNull();

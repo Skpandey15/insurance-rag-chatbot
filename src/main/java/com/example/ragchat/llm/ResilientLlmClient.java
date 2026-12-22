@@ -26,6 +26,7 @@ public class ResilientLlmClient implements LlmClient {
     private final LlmClient fallback;
     private final CircuitBreaker breaker;
     private final Semaphore slots;        // null = no limit
+    private final int maxConcurrent;
     private final long queueWaitMillis;
     private final DailyTokenBudget budget; // null = no budget
     private final AtomicLong lastWarn = new AtomicLong(0);
@@ -49,6 +50,7 @@ public class ResilientLlmClient implements LlmClient {
         this.primary = primary;
         this.fallback = fallback;
         this.breaker = breaker;
+        this.maxConcurrent = maxConcurrent;
         this.slots = maxConcurrent > 0 ? new Semaphore(maxConcurrent) : null;
         this.queueWaitMillis = Math.max(0, queueWaitMillis);
         this.budget = budget;
@@ -57,6 +59,11 @@ public class ResilientLlmClient implements LlmClient {
     /** True while the circuit breaker is open (answers come from search mode); for the metrics. */
     public boolean breakerOpen() {
         return breaker.isOpen();
+    }
+
+    /** Calls to the model in flight on this instance (0 when they are not limited); for the metrics. */
+    public int callsInFlight() {
+        return slots == null ? 0 : maxConcurrent - slots.availablePermits();
     }
 
     /** Tokens spent today against the daily budget, or 0 when there is no budget; for the metrics. */
@@ -71,7 +78,7 @@ public class ResilientLlmClient implements LlmClient {
 
     @Override
     public LlmResult generate(LlmRequest request, Consumer<String> onToken) {
-        if (!breaker.allowRequest()) {
+        if (breaker.isOpen()) {
             warnThrottled("Circuit breaker open; serving search mode without calling the LLM");
             return fallback.generate(request, onToken).asDegraded();
         }
@@ -79,11 +86,16 @@ public class ResilientLlmClient implements LlmClient {
             warnThrottled("Daily token budget spent; serving search mode until the next UTC day");
             return fallback.generate(request, onToken).asDegraded();
         }
+        request.beforeRemoteCall().run();   // from here the request waits, it does not compute
         if (!acquireSlot()) {
             warnThrottled("Too many Claude calls in flight; serving search mode for this request");
             return fallback.generate(request, onToken).asDegraded();
         }
         try {
+            // Asked only now, with a slot in hand: when half open this hands out the single trial, which must be used.
+            if (!breaker.allowRequest()) {
+                return fallback.generate(request, onToken).asDegraded();
+            }
             AtomicBoolean streamedAnything = new AtomicBoolean(false);
             try {
                 LlmResult result = primary.generate(request, tok -> {
@@ -96,7 +108,11 @@ public class ResilientLlmClient implements LlmClient {
                 }
                 return result;
             } catch (RuntimeException e) {
+                if (budget != null && e instanceof InterruptedStreamException partial) {
+                    budget.record(partial.tokens());   // billed even though no answer came of it
+                }
                 if (wasInterrupted(e)) {
+                    breaker.recordAbandoned();
                     // The request deadline cancelled this call (RequestDeadline interrupts the worker). That is not Claude
                     // failing: do not count it against the breaker, and do not build a search-mode answer for a caller who
                     // has already been told to try again.
