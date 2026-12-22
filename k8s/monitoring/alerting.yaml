@@ -1,0 +1,51 @@
+# Grafana emails the alerts that Prometheus raises. The rules stay in alerts.yml: this one Grafana rule reads Prometheus's own
+# list of firing alerts (the ALERTS series), so a new rule there is mailed with no change here. Who gets the mail and how it is sent
+# come from the Secret written by scripts/set-alert-email.sh; without it nothing is sent. Grafana fills in $NAME from the environment
+# in the contact point, but NOT inside a rule: there $1 and $labels are written as they are (doubled, they are mailed literally).
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: owner-email
+    receivers:
+      - uid: owner-email
+        type: email
+        settings:
+          addresses: $ALERT_EMAIL_TO
+          singleEmail: true
+policies:
+  - orgId: 1
+    receiver: owner-email
+    group_by: [alertname, rule]     # rule is empty on DatasourceError; alertname keeps its subject readable
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+groups:
+  - orgId: 1
+    name: prometheus
+    folder: Chatbot
+    interval: 30s
+    rules:
+      - uid: prometheus-alerts
+        title: Chatbot alert
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: label_replace(ALERTS{alertstate="firing"}, "rule", "$1", "alertname", "(.*)")
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        for: 0s
+        noDataState: OK          # no firing alert means no series, which is the good case
+        execErrState: Error      # Prometheus cannot be asked: that is mailed too, as DatasourceError
+        annotations:
+          summary: "{{ if $labels.rule }}{{ $labels.rule }} is firing. See alerts.yml for what it means.{{ else }}Grafana cannot ask Prometheus, so the alerts are not being checked.{{ end }}"

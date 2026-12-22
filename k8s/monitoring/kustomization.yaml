@@ -15,3 +15,7 @@ configMapGenerator:
     files: [dashboard-provider.yaml]
   - name: grafana-dashboards
     files: [chatbot.json]
+  - name: grafana-alerting
+    files: [alerting.yaml]
+  - name: grafana-alert-email-defaults      # until the Secret exists: no mail is sent
+    literals: [ALERT_EMAIL_TO=nobody@example.invalid, GF_SMTP_ENABLED=false]
