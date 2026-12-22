@@ -1,0 +1,10 @@
+06:13:47Z preStop on the live deployment: {"preStop":{"sleep":{"seconds":5}}}
+06:14:29Z restart 1: rolled out, every pod replaced
+06:15:11Z restart 2: rolled out, every pod replaced
+06:15:48Z restart 3: rolled out, every pod replaced
+06:16:25Z restart 4: rolled out, every pod replaced
+06:17:02Z restart 5: rolled out, every pod replaced
+06:17:39Z restart 6: rolled out, every pod replaced
+page: 2244 sent, 0 failed
+question: 93 sent, 0 failed
+restarts completed: 6 of 6
