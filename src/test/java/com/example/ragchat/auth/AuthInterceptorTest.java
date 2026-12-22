@@ -1,5 +1,6 @@
 package com.example.ragchat.auth;
 
+import jakarta.servlet.DispatcherType;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.ragchat.config.AuthProperties;
@@ -114,5 +115,26 @@ class AuthInterceptorTest {
                 .hasMessageContaining("quotes");   // what an unquoted `mode: off` in YAML turns into
         assertThat(new AuthProperties(" JWT ", new AuthProperties.Jwt("HS256", SECRET, "", "", "", 30, 4096)).jwtEnabled()).isTrue();
         assertThat(new AuthProperties(null, new AuthProperties.Jwt("HS256", "", "", "", "", 30, 4096)).jwtEnabled()).isFalse();
+    }
+
+    @Test
+    void theReDispatchOfAFinishedStreamIsNotCheckedAgainButEveryOtherDispatchIs() throws Exception {
+        Instant[] now = {NOW};
+        AuthInterceptor interceptor = new AuthInterceptor(jwtOn(), () -> now[0]);
+        MockHttpServletRequest req = post("Bearer " + token(NOW.getEpochSecond() + 60, "u"));
+        assertThat(interceptor.preHandle(req, new MockHttpServletResponse(), null)).isTrue();
+
+        now[0] = NOW.plusSeconds(3_600);                       // the token expired while the answer was streaming
+        req.setDispatcherType(DispatcherType.ASYNC);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        assertThat(interceptor.preHandle(req, res, null)).isTrue();
+        assertThat(res.getContentAsString()).as("nothing appended to the stream").isEmpty();
+
+        for (DispatcherType other : new DispatcherType[] {DispatcherType.REQUEST, DispatcherType.FORWARD, DispatcherType.ERROR, DispatcherType.INCLUDE}) {
+            req.setDispatcherType(other);
+            MockHttpServletResponse refused = new MockHttpServletResponse();
+            assertThat(interceptor.preHandle(req, refused, null)).as(other.name()).isFalse();
+            assertThat(refused.getStatus()).as(other.name()).isEqualTo(401);
+        }
     }
 }

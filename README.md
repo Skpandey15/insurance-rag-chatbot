@@ -269,7 +269,8 @@ on a busier machine (levels 32 to 256), plus one 30-second level (256) on the fi
 numbers come from a laptop, not the pod; in Claude mode the slot is held during the Claude call, so 8 is too low there (raise
 `max-concurrent-chats` first; unmeasured; this stays the blocker for switching Claude mode on); `Retry-After` is a fixed 1 s with no
 jitter; the 429 was checked on the app, not through the ingress, whose own limit (30 a minute per client) a real client meets first;
-the per-client rate limiter counts a streaming request twice (found, not fixed, see the notes). A negative
+the per-client rate limiter counted a streaming request twice (fixed 2026-12-22,
+`eval/stream-double-count-2026-12-22/`). A negative
 `max-concurrent-chats` fails the start with a message that names the setting (it used to be clamped to 0, which switches the limit
 off); 0 still means no limit.
 
