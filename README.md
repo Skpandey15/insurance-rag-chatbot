@@ -178,6 +178,9 @@ How it works:
 - **What was tested is what runs.** The "Container image" job builds on arm64 (the cluster's architecture), scans the image, boots it and
   asks it a question. The release job loads that same image, without rebuilding, and pushes it to
   `ghcr.io/skpandey15/insurance-rag-chatbot`, tagged with the commit. The image is public and arm64 only.
+- **Maven downloads are cached between image builds** (`.m2-seed/`, kept by CI and copied into the build). Maven Central answered the uncached
+  build with HTTP 429 several times on 2026-12-22, and a failed image check means no deploy. A change to `pom.xml` or the `Dockerfile` still
+  downloads what is new.
 - **The release is a commit.** `scripts/release.sh` writes `k8s/` and the image **digest** to the `deploy` branch, one commit per release.
   CI commits nothing to the protected `main`. If an older commit finishes CI after a newer one, its release is skipped.
 - **The cluster pulls.** Argo CD (version and checksum pinned in `scripts/install-gitops.sh`) polls that branch; pushes were picked
