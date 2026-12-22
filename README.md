@@ -137,6 +137,12 @@ so it cannot deploy to a real cluster by accident. Re-running it is safe.
   database initialised that way was tested in a scratch namespace first. The label on the namespace is applied by
   `scripts/ensure-secrets.sh` (Argo CD has no right to change namespaces): re-run it, or `kubectl apply -f k8s/namespace.yaml`,
   on a cluster that was set up earlier.
+- **Database user.** The service connects as `rag_app`, which may read and write rows and nothing else: no creating, altering,
+  dropping or truncating tables, no users, no migration history. A start-up container (`MigrateDatabase`) runs the migrations as the
+  owner and grants that user; the service container never has the owner's password. A cluster set up earlier needs the new
+  password added to its Secret, which `scripts/ensure-secrets.sh` does (before the release that needs it). Run against a scratch
+  database, with each kind of request served and nine forbidden actions refused (`eval/least-privilege-2026-12-22/`).
+  Running the jar on your own machine is unchanged: it migrates and connects with the one local user.
 - **Browser.** Every response carries a Content-Security-Policy that allows only the page's own script and style (by hash), plus
   `nosniff`, no framing, no referrer, and no caching of `/v1/*` answers.
 - **Not done: real TLS.** The gateway does answer HTTPS, with Traefik's self-signed default certificate, and this local cluster

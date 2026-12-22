@@ -1,0 +1,32 @@
+{
+  "two migrate runs at once: exit codes": [
+    0,
+    0
+  ],
+  "a third run on the finished database": 0,
+  "schema versions applied": "1,2",
+  "connected as": "rag_app_scratch",
+  "requests served as the restricted user": {
+    "ask": 200,
+    "follow-up in the same conversation": 200,
+    "feedback": 200,
+    "stats": 200,
+    "re-index everything": 200,
+    "retention purge": 200,
+    "switch the mode": 200,
+    "erase a conversation": 200
+  },
+  "the restricted user may not": {
+    "create a table": "refused",
+    "drop a table": "refused",
+    "alter a table": "refused",
+    "empty a table at once (TRUNCATE)": "refused",
+    "read the migration history": "refused",
+    "create a user": "refused",
+    "read the password hashes": "refused",
+    "read a file on the server": "refused",
+    "run a program on the server": "refused"
+  },
+  "but it can read its tables": "t"
+}
+ERROR log lines: 0
