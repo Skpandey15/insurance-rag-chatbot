@@ -18,6 +18,13 @@ NS=rag-chatbot
 K="kubectl --context $CTX"
 IMAGE=rag-chatbot:local
 
+# With automatic deployment set up, Argo CD would put the released image back within minutes, so this would only confuse.
+if $K -n argocd get application rag-chatbot >/dev/null 2>&1; then
+  echo "Refusing: Argo CD deploys rag-chatbot in this cluster and would undo a manual deploy. Merge to main instead." >&2
+  echo "To go back to manual deploys: $K -n argocd delete application rag-chatbot" >&2
+  exit 1
+fi
+
 echo "==> Target: context=$CTX namespace=$NS"
 if [ "${SKIP_TESTS:-0}" != "1" ]; then
   echo "==> Unit tests (set SKIP_TESTS=1 to skip)"
@@ -39,13 +46,7 @@ if ! docker exec "k3d-$CLUSTER-server-0" crictl images 2>/dev/null | grep "rag-c
 fi
 
 echo "==> Applying manifests"
-$K apply -f k8s/namespace.yaml
-if ! $K -n "$NS" get secret rag-chatbot-secrets >/dev/null 2>&1; then
-  echo "    creating secret rag-chatbot-secrets with random values (never printed)"
-  $K -n "$NS" create secret generic rag-chatbot-secrets \
-    --from-literal=db-password="$(openssl rand -hex 16)" \
-    --from-literal=admin-token="$(openssl rand -hex 24)" >/dev/null
-fi
+./scripts/ensure-secrets.sh "$CTX"
 EXISTED=0; $K -n "$NS" get deploy rag-chatbot >/dev/null 2>&1 && EXISTED=1
 $K apply -f k8s/postgres.yaml -f k8s/app.yaml -f k8s/pdb.yaml -f k8s/networkpolicy.yaml -f k8s/ingress.yaml
 # Same image tag, new content: restart so the pod picks up the freshly loaded image.

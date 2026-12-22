@@ -107,6 +107,9 @@ What is still weak:
 
 ## Deploy to Kubernetes (local k3d)
 
+There are two ways. With **automatic deployment** (below) a merge to `main` is all it takes. The script here is the manual way, for
+a cluster where that is not set up; with it set up, the script refuses to run, because Argo CD would undo what it did.
+
 ```bash
 ./scripts/fetch-model.sh                              # once: the image build copies models/, which is not in git
 KUBE_CONTEXT=k3d-platform ./scripts/deploy-k3d.sh     # runs tests, builds the image, loads it into k3d, applies k8s/
@@ -151,12 +154,64 @@ Operating notes:
   database call fails after 3 seconds (`hikari.connection-timeout`), so `/readyz` returns 503 quickly, and `POST /v1/chat/sync`
   answers 503 with `Retry-After: 5`. The streaming `POST /v1/chat` has already sent its 200 header by then, so it ends with an
   `error` event instead.
-- The image is loaded straight into the node (`k3d image import`), so there is no registry. For a real cluster you need a
-  registry, TLS on the ingress, and proper secret management; this script deliberately does not do that.
+- The manual script loads the image straight into the node (`k3d image import`), with no registry; automatic deployment pulls from
+  ghcr.io. For a real cluster you also need TLS on the ingress and proper secret management; neither path does that.
 - **Ingress:** `k8s/ingress.yaml` reuses the cluster's existing Traefik controller (IngressClass `traefik`) with the host
   `rag.demo.localhost`, the same convention as `dev.demo.localhost` / `argocd.demo.localhost`. `*.localhost` resolves to
   127.0.0.1, and k3d maps host port 18081 to the cluster's port 80. SSE streaming works through it unbuffered. It routes only `/` (the UI),
   `/v1/chat*` and `/v1/feedback`; `/v1/admin/**`, `/healthz` and `/readyz` are not routed.
+
+## Automatic deployment (merge to `main` → cluster)
+
+```
+pull request → 3 required checks → merge to main → the 3 checks again → "Publish and release" → `deploy` branch → Argo CD → rolling update
+```
+
+Set up once per cluster, after CI has made the first release (the `deploy` branch exists and the image package is public):
+
+```bash
+KUBE_CONTEXT=k3d-platform ./scripts/install-gitops.sh
+```
+
+How it works:
+- **What was tested is what runs.** The "Container image" job builds on arm64 (the cluster's architecture), scans the image, boots it and
+  asks it a question. The release job loads that same image, without rebuilding, and pushes it to
+  `ghcr.io/skpandey15/insurance-rag-chatbot`, tagged with the commit. The image is public and arm64 only.
+- **The release is a commit.** `scripts/release.sh` writes `k8s/` and the image **digest** to the `deploy` branch, one commit per release.
+  CI commits nothing to the protected `main`. If an older commit finishes CI after a newer one, its release is skipped.
+- **The cluster pulls.** Argo CD (version and checksum pinned in `scripts/install-gitops.sh`) checks that branch every 2 to 3 minutes.
+  CI has no access to the cluster: no self-hosted runner, no kubeconfig in GitHub. The application may only write workload objects
+  into the `rag-chatbot` namespace (`argocd/project.yaml`).
+- **A broken release does not take the service down.** The rolling update (`maxUnavailable: 0`) keeps the old pods until a new one is ready.
+- **Manual changes are undone** (self-heal). To stop automatic deployment, leaving the app running:
+  `kubectl --context k3d-platform -n argocd delete application rag-chatbot`.
+
+### Roll back
+
+```bash
+git clone --branch deploy https://github.com/Skpandey15/insurance-rag-chatbot.git ../rag-deploy && cd ../rag-deploy
+git log --oneline                        # one commit per release
+git revert --no-edit HEAD                # undo the latest release
+echo "why" > HOLD && git add HOLD && git commit -m "Hold releases"
+git push
+```
+
+The `HOLD` file stops the next merge from deploying over the rollback (CI still publishes the image, and says it did not release it).
+Fix the problem on `main` through a pull request; just before merging the fix, lift the hold (`git rm HOLD && git commit -m unhold && git push`).
+
+### What it does not cover
+- **The automated checks are the only gate.** `main` requires 0 approvals (there is one maintainer), so a change that passes the three
+  checks is running minutes later without anyone having read it. Administrators can also bypass the checks.
+- **The `deploy` branch has no checks.** Anyone with write access to the repository can push to it and the cluster will run it. Only
+  force-push and deletion are blocked there.
+- **Rollback restores the image and manifests, not the database.** Flyway migrations are not undone, so a migration must keep the
+  previous version of the app working.
+- **Nothing deploys while the laptop or Docker is off.** Argo CD catches up when they are back.
+- **One environment.** No staging, canary, post-deploy test or automatic rollback: a release that becomes ready but answers wrongly stays.
+  Nobody is notified when a release fails to become ready; look at Argo CD.
+- **Every merge is a release,** documentation-only ones included (the pods are replaced).
+- **Not deployed by a merge:** `k8s/namespace.yaml` and `argocd/`; re-run `scripts/install-gitops.sh` after changing them.
+- **Secrets are not in git.** `rag-chatbot-secrets` is created in the cluster by the script; no Claude credential is put there.
 
 ## API
 
@@ -454,7 +509,7 @@ rate limiting, session limits, Claude concurrency and token budget, error mappin
 | 7 PII redaction, audit log of redacted text, retention | `guard/PiiRedactor`, `store/ConversationRepository`, `store/RetentionService`, `store/RetentionJob` |
 | 8 Golden-set evaluation | `eval/EvalService`, `eval/golden.tsv` |
 | Query translation | `retrieval/QueryExpander`, `data/lexicon.tsv` |
-| Deployment | `Dockerfile`, `k8s/`, `scripts/deploy-k3d.sh` |
+| Deployment | `Dockerfile`, `k8s/`, `argocd/`, `scripts/release.sh`, `scripts/deploy-k3d.sh` |
 
 ## Not built yet (and why)
 
@@ -659,13 +714,16 @@ eval/followups_run.py  runs them against a running app (use a Claude-mode app fo
 eval/live-claude-2026-12-20/  the live Claude test script, run-1/2/3 numbers and the run 2 and 3 transcripts
 eval/load-test-2026-12-22/    the load test again after the overload fixes, the live check of the 429 and the unstored-turn path, the mutation checks (NOTES.md first)
 eval/hardening-2026-12-20/    live, cluster and startup-race checks for the limits, shared sessions, 2 replicas and data retention (NOTES.md first)
-.github/              CI workflow (unit tests, golden-eval gate, container image build/smoke test/scan) and Dependabot
+.github/              CI workflow (unit tests, golden-eval gate, container image build/smoke test/scan, release) and Dependabot
 docs/                 the system design the README refers to
 eval/analysis/        offline analysis, pre-registered rules, holdout run record
 models/               cross-encoder files (scripts/fetch-model.sh)
 study/                Week 1 lesson and labs for the LLM API basics (study/README.md)
 scripts/start-db.sh   local Postgres + pgvector
-scripts/deploy-k3d.sh build + deploy to a local k3d cluster
+scripts/deploy-k3d.sh build + deploy to a local k3d cluster, by hand
+scripts/install-gitops.sh  one-time setup of automatic deployment (Argo CD) in a local k3d cluster
+scripts/release.sh    run by CI: writes a release to the `deploy` branch
+argocd/               what Argo CD deploys, and what it is allowed to touch
 k8s/ Dockerfile       manifests and image recipe
 data/lexicon.tsv      customer words -> document words
 ```
