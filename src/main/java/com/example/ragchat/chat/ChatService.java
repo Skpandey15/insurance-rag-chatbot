@@ -325,9 +325,9 @@ public class ChatService {
             result = result.notStored();
             turnsNotStored.increment();
         }
-        log.info("chat decision={} model={} confidence={} latencyMs={} degraded={} stored={}",
+        log.info("chat decision={} model={} confidence={} latencyMs={} degraded={} stored={} conversation={} message={}",
                 result.decision(), result.model(), String.format("%.2f", result.confidence()),
-                result.latencyMs(), result.degraded(), result.stored());
+                result.latencyMs(), result.degraded(), result.stored(), result.conversationId(), result.messageId());
         metrics.answered(result);
         return result;
     }

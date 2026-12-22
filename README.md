@@ -271,6 +271,21 @@ kubectl --context k3d-platform apply -f argocd/project.yaml
 
 Not covered: notifications, log collection, tracing, Postgres and Traefik metrics, and monitoring of the monitoring itself.
 
+## Following one request (logs)
+
+Every response carries an `X-Request-Id` header and every log line written for that request carries `[req=<id>]`. The chat page
+shows it with an error ("reference 9f2c…"), so a complaint leads to the lines. An id sent by a gateway in that header is kept if it
+is short and plain (8 to 64 letters, digits, `.`, `_`, `-`); anything else is replaced.
+
+```bash
+kubectl --context k3d-platform -n rag-chatbot logs -l app=rag-chatbot -c app --prefix --tail=-1 | grep 'req=<id>'
+```
+
+The line for each answer also names `conversation=` and `message=`, which are the keys of the `messages` table (redacted text,
+passages retrieved, decision, model, tokens, time). Limits: logs last only as long as their pod, which every deploy replaces, and
+are not collected anywhere; a request refused by the gateway (its 429) never reaches the app and has no id; there is no tracing
+across services. With sign-in off, a conversation id lets its holder continue that chat, so treat the logs accordingly.
+
 ## API
 
 | Endpoint | Purpose |

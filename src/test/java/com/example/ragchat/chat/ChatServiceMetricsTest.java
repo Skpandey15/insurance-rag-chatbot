@@ -71,4 +71,21 @@ class ChatServiceMetricsTest {
 
         assertThat(registry.find("rag.chat.answers").counters()).isEmpty();
     }
+
+    @Test
+    void theAnswerLogLineNamesTheConversationAndTheMessage() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ChatService.class);
+        var lines = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            ChatResult result = service.chat(INJECTION, token -> {});
+
+            assertThat(lines.list).extracting(e -> e.getFormattedMessage())
+                    .anySatisfy(line -> assertThat(line).startsWith("chat decision=INJECTION")
+                            .endsWith("conversation=" + result.conversationId() + " message=" + result.messageId()));
+        } finally {
+            logger.detachAppender(lines);
+        }
+    }
 }
