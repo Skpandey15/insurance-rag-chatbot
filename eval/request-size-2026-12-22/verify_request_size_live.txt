@@ -1,0 +1,32 @@
+
+== BEFORE: before.jar
+   an ordinary question: HTTP 200
+   one 40 MB body to chat/sync (declared length): HTTP 200 in 0.05 s, peak resident memory 889 MB (idle 889)
+   one 40 MB body to chat/sync (chunked): HTTP 200 in 0.04 s, peak resident memory 891 MB (idle 889)
+   one 40 MB body to feedback (declared length): HTTP 400 in 0.05 s, peak resident memory 931 MB (idle 889)
+   one 40 MB body to feedback (chunked): HTTP 400 in 0.03 s, peak resident memory 884 MB (idle 889)
+   sixteen 40 MB feedback bodies at once: answers {400: 9, 500: 7}, peak resident memory 1390 MB, 'OutOfMemoryError' lines in the log: 14
+   an ordinary question afterwards: HTTP 200
+
+== AFTER: after_size.jar
+   an ordinary question: HTTP 200
+   one 40 MB body to chat/sync (declared length): HTTP 413 in 1.00 s, peak resident memory 942 MB (idle 942)
+PASS AFTER chat/sync declared length: refused with 413 and the customer-safe message  [413 {"error":"That message is too large. Please shorten it and try again."}]
+   one 40 MB body to chat/sync (chunked): HTTP 413 in 1.00 s, peak resident memory 942 MB (idle 942)
+PASS AFTER chat/sync chunked: refused with 413 and the customer-safe message  [413 {"error":"That message is too large. Please shorten it and try again."}]
+   one 40 MB body to feedback (declared length): HTTP 413 in 1.00 s, peak resident memory 942 MB (idle 942)
+PASS AFTER feedback declared length: refused with 413 and the customer-safe message  [413 {"error":"That message is too large. Please shorten it and try again."}]
+   one 40 MB body to feedback (chunked): HTTP 413 in 1.00 s, peak resident memory 856 MB (idle 942)
+PASS AFTER feedback chunked: refused with 413 and the customer-safe message  [413 {"error":"That message is too large. Please shorten it and try again."}]
+   sixteen 40 MB feedback bodies at once: answers {413: 16}, peak resident memory 799 MB, 'OutOfMemoryError' lines in the log: 0
+   an ordinary question afterwards: HTTP 200
+PASS AFTER all sixteen are refused with 413  [{413: 16}]
+PASS AFTER no OutOfMemoryError
+PASS AFTER the service still answers  [HTTP 200]
+PASS AFTER a 60,000-character question (under 64 KiB) is still answered, cut to 1,000 as before  [HTTP 200]
+PASS AFTER an ordinary question, declared length, is answered  [HTTP 200]
+PASS AFTER an ordinary question, chunked, is answered  [HTTP 200]
+PASS AFTER the streaming endpoint still streams with a chunked request  [HTTP 200]
+PASS AFTER the refusals are counted in the request metrics (status 413)  [20]
+
+12/12 checks passed (AFTER)

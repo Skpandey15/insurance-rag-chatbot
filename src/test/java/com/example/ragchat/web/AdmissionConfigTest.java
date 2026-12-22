@@ -130,7 +130,7 @@ class AdmissionConfigTest {
     @Test
     void anyNegativeValueIsRefusedWhereverTheRecordIsBuiltNotOnlyWhenBoundFromAFile() {
         for (int bad : new int[] {-1, -8, Integer.MIN_VALUE}) {
-            assertThatThrownBy(() -> new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, bad, 1000, 1))
+            assertThatThrownBy(() -> new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, bad, 1000, 1, 65536))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("app.limits.max-concurrent-chats");
         }

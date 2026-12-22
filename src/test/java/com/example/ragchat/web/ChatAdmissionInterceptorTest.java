@@ -146,7 +146,7 @@ class ChatAdmissionInterceptorTest {
         Probe registry = new Probe();
         new CustomerAccess(
                 new AuthProperties("off", new AuthProperties.Jwt("HS256", "", "", "", "", 30, 4096)),
-                new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, 8, 250, 1)).addInterceptors(registry);
+                new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, 8, 250, 1, 65536)).addInterceptors(registry);
         new ChatAdmissionConfig(gate(8, 1)).addInterceptors(registry);
 
         List<Class<?>> order = registry.all().stream()
