@@ -132,7 +132,8 @@ when the laptop VM stalled, not because of the app. `eval/hardening-2026-12-20/N
 
 Operating notes:
 - **Replicas.** The manifest runs 2. Sessions live in Postgres (`APP_SESSION_STORE=postgres`), schema creation and indexing are
-  guarded by Postgres advisory locks so pods can start together, and updates roll one pod at a time. With the default `memory`
+  guarded by Postgres advisory locks so pods can start together, and updates roll one pod at a time. A pod told to stop
+  waits 5 s before shutting down (`preStop` in `k8s/app.yaml`), so that requests are no longer being sent to it when it closes. With the default `memory`
   store (local runs) there must be exactly one instance.
 - **Two rate limits.** (1) The gateway: Traefik allows each client address 30 requests a minute (burst 10) on `/v1/chat*` and
   `/v1/feedback`, counted across all pods (`k8s/ingress.yaml`; the chat page is not limited; it refuses with 429 and `Retry-After`).

@@ -1,0 +1,6 @@
+== before
+   ordinary question through the ingress: HTTP 200
+   200,000-character question, declared length: HTTP 200
+   200,000-character question, chunked: HTTP 200
+   12 streamed questions to one pod (allowance 10): statuses [200, 200, 200, 200, 200, 429, 429, 429, 429, 429, 429, 429]
+   answered 5, refused 7, answered but cut off 0; new in that pod's log: 0 ERROR lines, 'getOutputStream() has already been called' 0 times
