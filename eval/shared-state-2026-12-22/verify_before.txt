@@ -1,0 +1,14 @@
+{
+  "shared budget of 250, 110 a call": {
+    "asked on A, A, B, B": [
+      "model",
+      "model",
+      "model",
+      "model"
+    ],
+    "tokens A reports": 220,
+    "tokens B reports": 220,
+    "B restarted, asked again": "model"
+  }
+}
+ERROR log lines: 0

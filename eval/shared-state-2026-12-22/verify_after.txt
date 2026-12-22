@@ -1,0 +1,24 @@
+{
+  "kill switch": {
+    "before: asked on B": "model",
+    "search_only set on A, asked on B": "search mode",
+    "search_only: model calls": 0,
+    "handoff_only set on A, asked on B": "HANDOFF",
+    "handoff_only: model calls": 0,
+    "normal set on A, asked on B": "model",
+    "normal: model calls": 1,
+    "an unknown mode": 400
+  },
+  "shared budget of 250, 110 a call": {
+    "asked on A, A, B, B": [
+      "model",
+      "model",
+      "model",
+      "search mode"
+    ],
+    "tokens A reports": 330,
+    "tokens B reports": 330,
+    "B restarted, asked again": "search mode"
+  }
+}
+ERROR log lines: 0

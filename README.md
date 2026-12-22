@@ -141,8 +141,8 @@ Operating notes:
   store (local runs) there must be exactly one instance.
 - **Two rate limits.** (1) The gateway: Traefik allows each client address 30 requests a minute (burst 10) on `/v1/chat*` and
   `/v1/feedback`, counted across all pods (`k8s/ingress.yaml`; the chat page is not limited; it refuses with 429 and `Retry-After`).
-  (2) The app's own limit, per pod, as a second line of defence. The daily token budget still counts per pod, so with 2 replicas
-  the real budget is up to twice the setting. Behind Traefik the app takes the client from the last `X-Forwarded-For` value
+  (2) The app's own limit, per pod, as a second line of defence. The daily token budget is shared by all pods (a row in Postgres),
+  so replicas and restarts do not multiply it. Behind Traefik the app takes the client from the last `X-Forwarded-For` value
   (`APP_LIMITS_TRUSTFORWARDEDFOR=true`); the gateway uses the connection's own address and ignores that header. Behind a cloud load
   balancer set `ipStrategy.depth` in the middleware, or every customer looks like one address.
 - **Connections and load.** Each pod keeps 16 database connections open (`hikari.maximum-pool-size`), so 2 pods hold 32 of
@@ -316,6 +316,7 @@ across services. With sign-in off, a conversation id lets its holder continue th
 | `GET /healthz`, `GET /readyz` | Liveness and readiness probes (open) |
 | `POST /v1/admin/owners/erase` | `{sub, iss?}`: erase everything stored for one signed-in caller (only when `app.auth.mode=jwt`; see Caller authentication) |
 | `POST /v1/admin/reindex?force=false` | Re-ingest documents (unchanged ones are skipped by content hash) |
+| `GET /v1/admin/mode` · `PUT /v1/admin/mode` `{"mode": "..."}` | The kill switch, followed by every instance within 5 s (see below) |
 | `GET /v1/admin/stats` | Active documents/chunks, which LLM mode is running, the chat admission gate (limit, in flight, queued, refused), the database pool (size, in use, waiting) and how many answered turns could not be stored |
 | `POST /v1/admin/retention/run` | Run the retention purge now (see "What is stored, and for how long") |
 | `DELETE /v1/admin/conversations/{id}` | Erase everything stored about one conversation: messages, feedback, record and live session |
@@ -327,6 +328,13 @@ across services. With sign-in off, a conversation id lets its holder continue th
 curl -s -X POST http://127.0.0.1:8765/v1/chat/sync -H 'Content-Type: application/json' \
   -d '{"message":"Is earthquake damage covered?","context":{"state":"CA","product":"home"}}'
 ```
+
+**Kill switch.** `normal` is the default. `search_only` stops every model call (answers are the retrieved passages): for a model that
+misbehaves or a bill that runs away. `handoff_only` stops answering altogether and sends every question to a representative: for
+wrong content in the documents. The mode is kept in Postgres, so it holds across restarts; if it cannot be read, the last known
+mode stays in force. Checked with two instances against one database (`eval/shared-state-2026-12-22/`), which also shows the shared
+token budget: with a budget that three answers use up, each instance on its own let four through and forgot on restart; now the
+fourth gets search mode, on either instance and after a restart.
 
 Admin endpoints (`/v1/admin/**`) answer to loopback callers only, or require the `X-Admin-Token` header when `app.admin-token` (`APP_ADMIN_TOKEN`) is set.
 
@@ -398,7 +406,7 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | Claude returns an error or a rate limit, or takes longer than the timeout | A search-mode answer (`degraded: true`) after one attempt; it counts against the circuit breaker (3 in a row open it for 30 s; after that ONE trial call is let through, everyone else stays in search mode until it reports). A streamed answer cut half way is followed by the passages, and the tokens it had used are counted (output estimated at 4 characters a token) | `app.llm.timeout-seconds` (30), `breaker-failure-threshold` (3), `breaker-open-seconds` (30) |
 | More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker. A request gives up its admission slot before it waits here | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
 | `context.state` or `context.product` is not a short plain word | 400 | letters only, 2 and 20 at most |
-| The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (100,000 input + output tokens per instance, about $0.75 a day at list prices; the Console's monthly spend limit is the real cap) |
+| The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (100,000 input + output tokens for all instances together, about $0.75 a day at list prices; the Console's monthly spend limit is the real cap) |
 
 **Waiting for Claude is not CPU work (2026-12-22).** The admission slot exists to protect the CPU, but a request also held it while
 it waited for Claude, so a slow model made an idle pod refuse callers, and the search-mode fallback behind the Claude concurrency
@@ -710,7 +718,7 @@ with no status line is still open.
     pinned by a test), one is a limit that is documented (tokens spent in a Claude stream that fails part-way are not counted). **Not done:** tracing
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
-    **Since (2026-12-22):** Prometheus, a Grafana dashboard and ten alerts run in the cluster, scraping with a read-only token (see
+    **Since (2026-12-22):** Prometheus, a Grafana dashboard and eleven alerts run in the cluster, scraping with a read-only token (see
     [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, a dashboard watched during a load test,
     and a drill of every alert (two were fired for real, all ten in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
