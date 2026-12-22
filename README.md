@@ -122,9 +122,25 @@ kubectl --context k3d-platform delete namespace rag-chatbot                     
 ```
 
 What it creates, all in its own `rag-chatbot` namespace: the app (2 replicas, sessions in Postgres, a PodDisruptionBudget), Postgres + pgvector (StatefulSet, 1Gi volume),
-a NetworkPolicy so only the app can reach the database, and a Secret with random database and admin credentials (generated
+network policies that deny everything not listed (see "Hardening" below), and a Secret with random database and admin credentials (generated
 on first deploy, never printed). The script **requires** `KUBE_CONTEXT` and **refuses anything that is not a `k3d-*` context**,
 so it cannot deploy to a real cluster by accident. Re-running it is safe.
+
+**Hardening (2026-12-22).**
+
+- **Network.** Deny by default, in both directions (`k8s/networkpolicy.yaml`, `k8s/monitoring/`). The app is reached only by the
+  gateway and Prometheus, and reaches only its database and public HTTPS (for Claude). Grafana reaches Prometheus and, for alert
+  mail, port 587. Probed before and after (`eval/hardening-2026-12-22/`): until then the app pod could open the Kubernetes API,
+  Grafana and Argo CD, and pods in other namespaces could call the app directly.
+- **Pods.** Every pod runs as a non-root user with a read-only root filesystem, no capabilities and the default seccomp profile,
+  and the namespace enforces the `restricted` pod security standard. The database used to start as root; the upgrade of a
+  database initialised that way was tested in a scratch namespace first. The label on the namespace is applied by
+  `scripts/ensure-secrets.sh` (Argo CD has no right to change namespaces): re-run it, or `kubectl apply -f k8s/namespace.yaml`,
+  on a cluster that was set up earlier.
+- **Browser.** Every response carries a Content-Security-Policy that allows only the page's own script and style (by hash), plus
+  `nosniff`, no framing, no referrer, and no caching of `/v1/*` answers.
+- **Not done: real TLS.** The gateway does answer HTTPS, with Traefik's self-signed default certificate, and this local cluster
+  publishes only port 80, so browsers use plain HTTP. A real deployment needs a domain and a certificate (cert-manager).
 
 Verified on a k3d cluster: probes, chat, SSE streaming, PII redaction in the cluster database, feedback, the admin guard,
 cross-namespace database isolation, and recovery after the database pod is killed (data kept on the volume, app ready again
@@ -160,7 +176,7 @@ Operating notes:
   answers 503 with `Retry-After: 5`. The streaming `POST /v1/chat` has already sent its 200 header by then, so it ends with an
   `error` event instead.
 - The manual script loads the image straight into the node (`k3d image import`), with no registry; automatic deployment pulls from
-  ghcr.io. For a real cluster you also need TLS on the ingress and proper secret management; neither path does that.
+  ghcr.io. For a real cluster you also need a trusted TLS certificate and proper secret management; neither path does that.
 - **Ingress:** `k8s/ingress.yaml` reuses the cluster's existing Traefik controller (IngressClass `traefik`) with the host
   `rag.demo.localhost`, the same convention as `dev.demo.localhost` / `argocd.demo.localhost`. `*.localhost` resolves to
   127.0.0.1, and k3d maps host port 18081 to the cluster's port 80. SSE streaming works through it unbuffered. It routes only `/` (the UI),

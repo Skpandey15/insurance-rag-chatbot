@@ -1,0 +1,11 @@
+{
+  "app -> its database (needed)": "reachable",
+  "app -> api.anthropic.com:443 (needed for Claude)": "reachable",
+  "app -> Kubernetes API": "reachable",
+  "app -> Grafana": "reachable",
+  "app -> Argo CD": "reachable",
+  "grafana -> app": "reachable",
+  "grafana -> Prometheus (needed)": "reachable",
+  "another namespace -> app": "reachable",
+  "another namespace -> database": "blocked"
+}

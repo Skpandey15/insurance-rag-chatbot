@@ -25,11 +25,19 @@ spec:
       labels: { app: rag-chatbot }
     spec:
       terminationGracePeriodSeconds: 65      # the 5 s preStop pause below, then up to 50 s to finish what is in flight (application.yml)
+      automountServiceAccountToken: false    # the app never calls the Kubernetes API
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       initContainers:
         - name: wait-for-postgres
           image: pgvector/pgvector:pg17
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U rag -d ragchat; do echo waiting for postgres; sleep 2; done"]
+          securityContext:
+            runAsUser: 999                   # the image's postgres user; it would otherwise start as root
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
       containers:
         - name: app
           image: rag-chatbot:local
