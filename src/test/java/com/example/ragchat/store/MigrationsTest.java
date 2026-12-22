@@ -162,7 +162,8 @@ class MigrationsTest {
     void appliedMigrationsAreNotEdited() throws Exception {
         java.util.Map<String, String> pinned = java.util.Map.of(
                 "V1__baseline.sql", "564c9fb2ac0de7491e1001498819914b5e33ea4fd2743580e4c17ea4277ef69f",
-                "V2__shared_budget_and_service_mode.sql", "6278caa4d4cbdb26c457432d2c4e7f6d4e061c57a16b238ee487d49ad7e61746");
+                "V2__shared_budget_and_service_mode.sql", "6278caa4d4cbdb26c457432d2c4e7f6d4e061c57a16b238ee487d49ad7e61746",
+                "V3__backup_heartbeat.sql", "81960e1d39797f96aed73cee01e8d2e6605a869f3445f3f82ac05d0c0d95ce98");
         for (var e : pinned.entrySet()) {
             byte[] bytes = new ClassPathResource("db/migration/" + e.getKey()).getInputStream().readAllBytes();
             String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
