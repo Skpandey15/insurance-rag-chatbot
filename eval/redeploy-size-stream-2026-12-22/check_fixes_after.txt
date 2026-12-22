@@ -1,0 +1,15 @@
+== after
+   ordinary question through the ingress: HTTP 200
+PASS A1 an ordinary question is answered  [HTTP 200]
+   200,000-character question, declared length: HTTP 413
+PASS A2 a 200,000-character question (declared length) is refused with 413 and the customer-safe message  [HTTP 413]
+   200,000-character question, chunked: HTTP 413
+PASS A2 a 200,000-character question (chunked) is refused with 413 and the customer-safe message  [HTTP 413]
+PASS A3 an ordinary streamed question works through the ingress  [HTTP 200]
+   12 streamed questions to one pod (allowance 10): statuses [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 429, 429]
+   answered 10, refused 2, answered but cut off 0; new in that pod's log: 0 ERROR lines, 'getOutputStream() has already been called' 0 times
+PASS A4 one pod answers its whole allowance of 10 streamed questions, then refuses  [10 answered, 2 refused]
+PASS A5 no answered stream is cut off  [0]
+PASS A6 no new ERROR line and no write into a finished stream  [0, 0]
+
+7/7 checks passed
