@@ -1,0 +1,23 @@
+# What Argo CD deploys. scripts/release.sh copies this folder to the `deploy` branch and appends the released image (by digest).
+# namespace.yaml is left out on purpose: scripts/install-gitops.sh applies it, so Argo CD needs no cluster-wide write permission
+# and removing the Argo application can never delete the namespace with its Secret and database volume.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - postgres.yaml
+  - app.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+  - ingress.yaml
+
+# ---- appended by scripts/release.sh ----
+images:
+  - name: rag-chatbot
+    newName: ghcr.io/skpandey15/insurance-rag-chatbot
+    digest: sha256:c7ed2d60b9d2a7b36318625e21a92913b1e07b15614cca8a8463f0b6ce0110a6
+patches:
+  - target: { kind: Deployment, name: rag-chatbot }
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/annotations
+        value: { release/commit: "5ff770234ad764627b96ce13d6443e685e6175d4" }

@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-chatbot
+  namespace: rag-chatbot
+spec:
+  selector: { app: rag-chatbot }
+  ports:
+    - { name: http, port: 80, targetPort: 8765 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-chatbot
+  namespace: rag-chatbot
+spec:
+  replicas: 2            # sessions live in Postgres (APP_SESSION_STORE below), so any pod can serve any request
+  strategy:              # rolling update: a new pod must be ready before an old one stops. Indexing at startup is
+    type: RollingUpdate  # guarded by a Postgres advisory lock (IngestLock), so pods starting together are safe
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: rag-chatbot }
+  template:
+    metadata:
+      labels: { app: rag-chatbot }
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: pgvector/pgvector:pg17
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U rag -d ragchat; do echo waiting for postgres; sleep 2; done"]
+      containers:
+        - name: app
+          image: rag-chatbot:local
+          imagePullPolicy: IfNotPresent      # the image is loaded into the cluster by scripts/deploy-k3d.sh, never pulled
+          ports: [{ containerPort: 8765, name: http }]
+          env:
+            - { name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/ragchat" }
+            - { name: SPRING_DATASOURCE_USERNAME, value: rag }
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-password } }
+            - { name: APP_SESSION_STORE, value: postgres }
+            # Behind our own Traefik ingress the pod only ever sees the proxy's address; read the client from the
+            # last X-Forwarded-For value (the one Traefik appended) so the rate limit counts real clients.
+            - { name: APP_LIMITS_TRUSTFORWARDEDFOR, value: "true" }
+            - name: APP_ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: admin-token } }
+            # Caller authentication is OFF in this cluster (there is no identity provider). To turn it on, only after EVERY pod
+            # runs this image (an older pod has no authentication at all): APP_AUTH_MODE=jwt, the key from a Secret
+            # (APP_AUTH_JWT_HMACSECRET, or APP_AUTH_JWT_PUBLICKEY with APP_AUTH_JWT_ALGORITHM=RS256), and set
+            # APP_AUTH_JWT_ISSUER and APP_AUTH_JWT_AUDIENCE. See README, "Caller authentication".
+            # Optional: create this secret yourself to turn on Claude answers (otherwise the app runs in search mode).
+            - name: ANTHROPIC_API_KEY
+              valueFrom: { secretKeyRef: { name: anthropic-api-key, key: ANTHROPIC_API_KEY, optional: true } }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5      # the default 1s killed healthy pods when the shared Colima VM stalled
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 250m, memory: 768Mi }
+            limits: { memory: 1536Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }   # ONNX Runtime unpacks its native library here
+      volumes:
+        - { name: tmp, emptyDir: {} }

@@ -1,0 +1,10 @@
+# With 2 replicas, a node drain or a voluntary eviction may take down one pod at a time, never both.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rag-chatbot
+  namespace: rag-chatbot
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: rag-chatbot }
