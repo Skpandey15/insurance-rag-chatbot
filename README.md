@@ -179,8 +179,8 @@ How it works:
   `ghcr.io/skpandey15/insurance-rag-chatbot`, tagged with the commit. The image is public and arm64 only.
 - **The release is a commit.** `scripts/release.sh` writes `k8s/` and the image **digest** to the `deploy` branch, one commit per release.
   CI commits nothing to the protected `main`. If an older commit finishes CI after a newer one, its release is skipped.
-- **The cluster pulls.** Argo CD (version and checksum pinned in `scripts/install-gitops.sh`) checks that branch every 2 to 3 minutes.
-  CI has no access to the cluster: no self-hosted runner, no kubeconfig in GitHub. The application may only write workload objects
+- **The cluster pulls.** Argo CD (version and checksum pinned in `scripts/install-gitops.sh`) polls that branch; pushes were picked
+  up after 1 to 5 minutes. CI has no access to the cluster: no self-hosted runner, no kubeconfig in GitHub. The application may only write workload objects
   into the `rag-chatbot` namespace (`argocd/project.yaml`).
 - **A broken release does not take the service down.** The rolling update (`maxUnavailable: 0`) keeps the old pods until a new one is ready.
 - **Manual changes are undone** (self-heal). To stop automatic deployment, leaving the app running:
@@ -191,13 +191,27 @@ How it works:
 ```bash
 git clone --branch deploy https://github.com/Skpandey15/insurance-rag-chatbot.git ../rag-deploy && cd ../rag-deploy
 git log --oneline                        # one commit per release
-git revert --no-edit HEAD                # undo the latest release
+git revert --no-edit HEAD                # undo the latest release (if HEAD is not that release, name its commit)
 echo "why" > HOLD && git add HOLD && git commit -m "Hold releases"
 git push
 ```
 
 The `HOLD` file stops the next merge from deploying over the rollback (CI still publishes the image, and says it did not release it).
 Fix the problem on `main` through a pull request; just before merging the fix, lift the hold (`git rm HOLD && git commit -m unhold && git push`).
+To go forward again without a fix, revert your revert and lift the hold.
+
+### Shown on 2026-12-22 (k3d `platform`)
+
+| What was done | What happened |
+|---|---|
+| Merged a one-line change to the chat page (#31) and ran nothing | On the page 8 min 9 s after the merge: checks 5 min 16 s, release 1 min 3 s, Argo CD pickup and rollout 1 min 50 s |
+| Pushed to `deploy` a release whose image never becomes ready (`registry.k8s.io/pause`) | The new pod stayed unready and was restarted by its startup probe; both old pods kept serving; 1,889 of 1,889 page requests succeeded, across this and the revert that removed it |
+| Rolled #31 back with `git revert` and a `HOLD` file | The previous image (by digest) and page were back 3 min 53 s after the push; Postgres did not restart |
+| Reverted the revert and lifted the hold | The latest release came back, with files identical to the original release commit |
+
+Not exercised against the real pipeline: a `HOLD` stopping a CI release, and the skipping of a release that finishes late. Both were
+tested with `scripts/release.sh` against a local repository. The image package came out public on its first push, although GitHub's
+documentation says new packages start private; check its visibility if you set this up again.
 
 ### What it does not cover
 - **The automated checks are the only gate.** `main` requires 0 approvals (there is one maintainer), so a change that passes the three
@@ -210,6 +224,8 @@ Fix the problem on `main` through a pull request; just before merging the fix, l
 - **One environment.** No staging, canary, post-deploy test or automatic rollback: a release that becomes ready but answers wrongly stays.
   Nobody is notified when a release fails to become ready; look at Argo CD.
 - **Every merge is a release,** documentation-only ones included (the pods are replaced).
+- **A rollout could drop a request** when this was measured (before any `preStop` delay): with the page requested 4 times a second,
+  9 of 4,779 requests failed (502 or a connection error) in the seconds when old pods stopped.
 - **Not deployed by a merge:** `k8s/namespace.yaml` and `argocd/`; re-run `scripts/install-gitops.sh` after changing them.
 - **Secrets are not in git.** `rag-chatbot-secrets` is created in the cluster by the script; no Claude credential is put there.
 
@@ -560,6 +576,8 @@ with no status line is still open.
    **Status:** Partly. The ingress now routes only the UI, `/v1/chat*` and `/v1/feedback`; on the cluster `/v1/admin/*`, `/healthz` and `/readyz` return 404 from outside, and admin still works through a port-forward with the token (401 without it). Not done: SSO or mTLS.
 5. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
    registry (today the image is loaded straight into the node). *Done when:* the key can be rotated without a redeploy.
+   **Status:** Partly (2026-12-22). With automatic deployment the cluster pulls the image from ghcr.io, pinned by digest. Not done:
+   TLS, a secret manager, key rotation.
 
 ### Phase 1: survive failures and more than one copy
 
