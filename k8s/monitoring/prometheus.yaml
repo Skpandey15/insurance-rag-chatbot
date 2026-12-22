@@ -33,7 +33,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534 }
+      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: prometheus
           image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
@@ -85,10 +85,16 @@ metadata:
 spec:
   podSelector:
     matchLabels: { app: prometheus }
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - podSelector:
             matchLabels: { app: grafana }
       ports:
         - { protocol: TCP, port: 9090 }
+  egress:                        # what it scrapes (DNS is allowed for every pod in ../networkpolicy.yaml)
+    - to:
+        - podSelector:
+            matchLabels: { app: rag-chatbot }
+      ports:
+        - { protocol: TCP, port: 8765 }

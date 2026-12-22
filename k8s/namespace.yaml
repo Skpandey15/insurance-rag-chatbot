@@ -3,4 +3,4 @@ kind: Namespace
 metadata:
   name: rag-chatbot
   labels:
-    pod-security.kubernetes.io/enforce: baseline   # postgres image starts as root then drops privileges, so not "restricted"
+    pod-security.kubernetes.io/enforce: restricted   # every pod runs as non-root with no added privileges
