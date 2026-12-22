@@ -3,6 +3,7 @@ package com.example.ragchat.observability;
 import com.example.ragchat.chat.ChatService;
 import com.example.ragchat.llm.LlmClient;
 import com.example.ragchat.llm.ResilientLlmClient;
+import com.example.ragchat.ops.ServiceModeSwitch;
 import com.example.ragchat.web.ChatAdmission;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
@@ -25,8 +26,11 @@ public class ServiceMetrics implements SmartInitializingSingleton {
     private final ChatAdmission admission;
     private final ChatService chat;
     private final LlmClient llm;
+    private final ServiceModeSwitch serviceMode;
 
-    public ServiceMetrics(MeterRegistry registry, ChatAdmission admission, ChatService chat, LlmClient llm) {
+    public ServiceMetrics(
+            MeterRegistry registry, ChatAdmission admission, ChatService chat, LlmClient llm, ServiceModeSwitch serviceMode) {
+        this.serviceMode = serviceMode;
         this.registry = registry;
         this.admission = admission;
         this.chat = chat;
@@ -59,6 +63,8 @@ public class ServiceMetrics implements SmartInitializingSingleton {
                 .description("Chat requests refused with 429 because the pod was busy").register(registry);
         FunctionCounter.builder("rag.chat.turns_not_stored", chat, c -> (double) c.turnsNotStored())
                 .description("Answers given whose turn could not be saved").register(registry);
+        Gauge.builder("rag.service.mode", serviceMode, s -> s.current().ordinal())
+                .description("The kill switch: 0 normal, 1 search only, 2 hand-off only").register(registry);
         if (llm instanceof ResilientLlmClient resilient) {
             Gauge.builder("rag.llm.breaker.open", resilient, r -> r.breakerOpen() ? 1 : 0)
                     .description("1 while the Claude circuit breaker is open (answers come from search mode)").register(registry);

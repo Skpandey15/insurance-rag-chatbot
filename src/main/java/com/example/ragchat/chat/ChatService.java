@@ -8,6 +8,8 @@ import com.example.ragchat.llm.LlmClient;
 import com.example.ragchat.llm.LlmRequest;
 import com.example.ragchat.llm.LlmResult;
 import com.example.ragchat.llm.Turn;
+import com.example.ragchat.ops.ServiceMode;
+import com.example.ragchat.ops.ServiceModeSwitch;
 import com.example.ragchat.retrieval.LexicalCoverage;
 import com.example.ragchat.retrieval.RetrievalResult;
 import com.example.ragchat.retrieval.Retriever;
@@ -22,6 +24,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -112,6 +115,11 @@ public class ChatService {
     private final SessionStore sessions;
     private final ConversationRepository conversations;
     private final ChatMetrics metrics;
+    private final Supplier<ServiceMode> serviceMode;
+
+    private static final String PAUSED_REPLY =
+            "I can't answer questions right now. Please contact a licensed representative using the phone number or app "
+                    + "listed on your policy documents.";
 
     /** For code and tests that have no metrics registry: the meters go nowhere. */
     public ChatService(
@@ -126,7 +134,6 @@ public class ChatService {
         this(props, pii, guard, retriever, gate, llm, sessions, conversations, ChatMetrics.noop());
     }
 
-    @Autowired
     public ChatService(
             AppProperties props,
             PiiRedactor pii,
@@ -137,6 +144,36 @@ public class ChatService {
             SessionStore sessions,
             ConversationRepository conversations,
             ChatMetrics metrics) {
+        this(props, pii, guard, retriever, gate, llm, sessions, conversations, metrics, () -> ServiceMode.NORMAL);
+    }
+
+    @Autowired
+    public ChatService(
+            AppProperties props,
+            PiiRedactor pii,
+            IntentGuard guard,
+            Retriever retriever,
+            AnswerGate gate,
+            LlmClient llm,
+            SessionStore sessions,
+            ConversationRepository conversations,
+            ChatMetrics metrics,
+            ServiceModeSwitch mode) {
+        this(props, pii, guard, retriever, gate, llm, sessions, conversations, metrics, mode::current);
+    }
+
+    ChatService(
+            AppProperties props,
+            PiiRedactor pii,
+            IntentGuard guard,
+            Retriever retriever,
+            AnswerGate gate,
+            LlmClient llm,
+            SessionStore sessions,
+            ConversationRepository conversations,
+            ChatMetrics metrics,
+            Supplier<ServiceMode> serviceMode) {
+        this.serviceMode = serviceMode;
         this.metrics = metrics;
         this.chatCfg = props.chat();
         this.pii = pii;
@@ -301,14 +338,17 @@ public class ChatService {
         List<Turn> history = session.recentTurns(chatCfg.historyTurns() * 2);
 
         checkNotCancelled();
-        Plan plan = plan(question, state, product, history, session.subject());
+        boolean paused = serviceMode.get() == ServiceMode.HANDOFF_ONLY;   // the kill switch: nothing is looked up or generated
+        Plan plan = paused
+                ? new Plan(Decision.HANDOFF, pii.redact(question), new RetrievalResult(List.of(), 0))
+                : plan(question, state, product, history, session.subject());
         String messageId = UUID.randomUUID().toString();
         ChatResult result;
 
         if (plan.decision() == Decision.ANSWER) {
             result = answer(plan, convId, messageId, state, product, history, onToken, started, beforeModelCall);
         } else {
-            String reply = cannedReply(plan.decision());
+            String reply = paused ? PAUSED_REPLY : cannedReply(plan.decision());
             onToken.accept(reply);
             result = new ChatResult(
                     convId, messageId, reply, List.of(),

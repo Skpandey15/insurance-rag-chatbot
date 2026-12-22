@@ -85,6 +85,20 @@ class LlmLimitsTest {
     }
 
     @Test
+    void whileSwitchedOffNothingReachesTheModelAndSwitchingBackOnNeedsNoRestart() {
+        Counting primary = new Counting();
+        java.util.concurrent.atomic.AtomicBoolean on = new java.util.concurrent.atomic.AtomicBoolean(false);
+        ResilientLlmClient client = new ResilientLlmClient(primary, new ExtractiveLlmClient(), breaker(), 0, 0, null, on::get);
+
+        assertThat(client.generate(request(), t -> {}).degraded()).isTrue();
+        assertThat(primary.calls.get()).isZero();
+
+        on.set(true);
+        assertThat(client.generate(request(), t -> {}).degraded()).isFalse();
+        assertThat(primary.calls.get()).isEqualTo(1);
+    }
+
+    @Test
     void aFailingCallStillReleasesItsSlot() {
         LlmClient failing = new LlmClient() {
             public LlmResult generate(LlmRequest r, Consumer<String> t) { throw new IllegalStateException("boom"); }

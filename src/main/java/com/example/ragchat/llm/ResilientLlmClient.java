@@ -4,6 +4,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +30,7 @@ public class ResilientLlmClient implements LlmClient {
     private final int maxConcurrent;
     private final long queueWaitMillis;
     private final DailyTokenBudget budget; // null = no budget
+    private final BooleanSupplier allowed;  // false while an operator has switched model calls off
     private final AtomicLong lastWarn = new AtomicLong(0);
 
     public ResilientLlmClient(LlmClient primary, LlmClient fallback, CircuitBreaker breaker) {
@@ -47,6 +49,19 @@ public class ResilientLlmClient implements LlmClient {
             int maxConcurrent,
             long queueWaitMillis,
             DailyTokenBudget budget) {
+        this(primary, fallback, breaker, maxConcurrent, queueWaitMillis, budget, () -> true);
+    }
+
+    /** @param allowed asked before every request; false sends it to search mode without touching the model */
+    public ResilientLlmClient(
+            LlmClient primary,
+            LlmClient fallback,
+            CircuitBreaker breaker,
+            int maxConcurrent,
+            long queueWaitMillis,
+            DailyTokenBudget budget,
+            BooleanSupplier allowed) {
+        this.allowed = allowed;
         this.primary = primary;
         this.fallback = fallback;
         this.breaker = breaker;
@@ -78,6 +93,9 @@ public class ResilientLlmClient implements LlmClient {
 
     @Override
     public LlmResult generate(LlmRequest request, Consumer<String> onToken) {
+        if (!allowed.getAsBoolean()) {
+            return fallback.generate(request, onToken).asDegraded();
+        }
         if (breaker.isOpen()) {
             warnThrottled("Circuit breaker open; serving search mode without calling the LLM");
             return fallback.generate(request, onToken).asDegraded();

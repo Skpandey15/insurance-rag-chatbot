@@ -106,4 +106,15 @@ tests:
       - eval_time: 20m
         alertname: ClaudeTokenBudgetNearlySpent
         exp_alerts:
-          - { exp_labels: { severity: warning }, exp_annotations: { summary: "A pod has spent more than 80% of its daily token budget." } }
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "More than 80% of the day's Claude token budget is spent." } }
+
+  - name: the kill switch is left on
+    interval: 1m
+    input_series:
+      - { series: 'rag_service_mode{job="rag-chatbot",instance="a"}', values: '0x4 2x30' }
+    alert_rule_test:
+      - { eval_time: 15m, alertname: ChatbotSwitchedDown, exp_alerts: [] }
+      - eval_time: 25m
+        alertname: ChatbotSwitchedDown
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "The kill switch is on (search only or hand-off only). Turn it back to normal when the cause is fixed." } }

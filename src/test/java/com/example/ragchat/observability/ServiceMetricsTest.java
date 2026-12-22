@@ -19,6 +19,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import com.example.ragchat.ops.ServiceMode;
+import com.example.ragchat.ops.ServiceModeSwitch;
 
 class ServiceMetricsTest {
 
@@ -45,10 +47,16 @@ class ServiceMetricsTest {
         return registry.get(name).functionCounter().count();
     }
 
+    private static ServiceModeSwitch normal() {
+        ServiceModeSwitch mode = org.mockito.Mockito.mock(ServiceModeSwitch.class);
+        org.mockito.Mockito.when(mode.current()).thenReturn(ServiceMode.NORMAL);
+        return mode;
+    }
+
     @Test
     void admissionMetersFollowTheGate() {
         ChatAdmission admission = admission(2, 0);
-        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient(), normal()).afterSingletonsInstantiated();
 
         assertThat(gauge("rag.admission.limit")).isEqualTo(2);
         assertThat(gauge("rag.admission.in_flight")).isZero();
@@ -71,14 +79,14 @@ class ServiceMetricsTest {
     @Test
     void unstoredTurnsAreReadFromTheChatService() {
         when(chat.turnsNotStored()).thenReturn(0L, 3L);
-        new ServiceMetrics(registry, admission(8, 0), chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        new ServiceMetrics(registry, admission(8, 0), chat, new ExtractiveLlmClient(), normal()).afterSingletonsInstantiated();
         assertThat(counter("rag.chat.turns_not_stored")).isZero();
         assertThat(counter("rag.chat.turns_not_stored")).isEqualTo(3);
     }
 
     @Test
     void breakerAndTokenBudgetMetersAppearOnlyWhenTheClientIsTheResilientOne() {
-        new ServiceMetrics(registry, admission(8, 0), chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        new ServiceMetrics(registry, admission(8, 0), chat, new ExtractiveLlmClient(), normal()).afterSingletonsInstantiated();
         assertThat(registry.find("rag.llm.breaker.open").gauge()).isNull();   // search mode only: nothing to report
 
         TestClock clock = new TestClock();
@@ -86,7 +94,7 @@ class ServiceMetricsTest {
         DailyTokenBudget budget = new DailyTokenBudget(1000, clock);
         var llm = new ResilientLlmClient(new ExtractiveLlmClient(), new ExtractiveLlmClient(), breaker, 0, 0, budget);
         MeterRegistry r2 = new SimpleMeterRegistry();
-        new ServiceMetrics(r2, admission(8, 0), chat, llm).afterSingletonsInstantiated();
+        new ServiceMetrics(r2, admission(8, 0), chat, llm, normal()).afterSingletonsInstantiated();
 
         assertThat(r2.get("rag.llm.breaker.open").gauge().value()).isZero();
         breaker.recordFailure();
@@ -105,7 +113,7 @@ class ServiceMetricsTest {
     void noBudgetReportsZeroLimitAndZeroUsed() {
         var llm = new ResilientLlmClient(new ExtractiveLlmClient(), new ExtractiveLlmClient(),
                 new CircuitBreaker(2, Duration.ofSeconds(30), Clock.systemUTC()));
-        new ServiceMetrics(registry, admission(8, 0), chat, llm).afterSingletonsInstantiated();
+        new ServiceMetrics(registry, admission(8, 0), chat, llm, normal()).afterSingletonsInstantiated();
         assertThat(gauge("rag.llm.daily_tokens.limit")).isZero();
         assertThat(gauge("rag.llm.daily_tokens.used")).isZero();
     }
@@ -115,7 +123,7 @@ class ServiceMetricsTest {
         // Sourcery feared that gauges built from a lambda go NaN after a collection. In Micrometer 1.18 they do not (the Supplier form is held
         // strongly), and this test pins that: it would fail on a Micrometer that changed it, or on a gauge written in the weak form.
         ChatAdmission admission = admission(2, 0);
-        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient(), normal()).afterSingletonsInstantiated();
         var held = admission.tryAdmit().orElseThrow();
         // Control: a gauge on an object nothing else holds, which Micrometer holds weakly. If the collector does not clear it in 20 tries the
         // test cannot tell anything and is skipped rather than passing on nothing.
@@ -137,7 +145,7 @@ class ServiceMetricsTest {
     @Test
     void inFlightIsReportedEvenWhenThereIsNoLimit() {
         ChatAdmission admission = admission(0, 0);
-        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient()).afterSingletonsInstantiated();
+        new ServiceMetrics(registry, admission, chat, new ExtractiveLlmClient(), normal()).afterSingletonsInstantiated();
         var one = admission.tryAdmit().orElseThrow();
         var two = admission.tryAdmit().orElseThrow();
 

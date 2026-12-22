@@ -6,6 +6,8 @@ import com.example.ragchat.chat.SessionStore;
 import com.example.ragchat.config.AuthProperties;
 import com.example.ragchat.eval.EvalService;
 import com.example.ragchat.ingest.IngestionService;
+import com.example.ragchat.ops.ServiceMode;
+import com.example.ragchat.ops.ServiceModeSwitch;
 import com.example.ragchat.store.ChunkRepository;
 import com.example.ragchat.store.RetentionJob;
 import com.example.ragchat.store.RetentionService;
@@ -13,6 +15,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.springframework.http.MediaType;
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -43,10 +47,12 @@ public class AdminController {
     private final AuthProperties auth;
     private final ChatAdmission admission;
     private final DataSource dataSource;
+    private final ServiceModeSwitch serviceMode;
 
     public AdminController(IngestionService ingestion, ChunkRepository chunks, EvalService eval, ChatService chat,
                            RetentionJob retentionJob, RetentionService retention, SessionStore sessions, AuthProperties auth,
-                           ChatAdmission admission, DataSource dataSource) {
+                           ChatAdmission admission, DataSource dataSource, ServiceModeSwitch serviceMode) {
+        this.serviceMode = serviceMode;
         this.auth = auth;
         this.admission = admission;
         this.dataSource = dataSource;
@@ -57,6 +63,21 @@ public class AdminController {
         this.retentionJob = retentionJob;
         this.retention = retention;
         this.sessions = sessions;
+    }
+
+    public record ModeRequest(String mode) {}
+
+    /** The kill switch: which parts of the service are on (see {@link ServiceMode}). */
+    @GetMapping("/mode")
+    public Map<String, Object> mode() {
+        return Map.of("mode", serviceMode.current().name().toLowerCase(Locale.ROOT));
+    }
+
+    /** Sets it for every instance; the others follow within a few seconds. */
+    @PutMapping("/mode")
+    public Map<String, Object> setMode(@RequestBody ModeRequest request) {
+        serviceMode.set(ServiceMode.parse(request == null ? null : request.mode()));
+        return mode();
     }
 
     /** Runs the retention purge now instead of waiting for the schedule. */
@@ -124,6 +145,7 @@ public class AdminController {
     public Map<String, Object> stats() {
         Map<String, Object> out = new LinkedHashMap<>(chunks.stats());
         out.put("llm", chat.llmName());
+        out.put("mode", serviceMode.current().name().toLowerCase(Locale.ROOT));
         out.put("admission", admission.snapshot());
         out.put("dbPool", poolSnapshot(dataSource));
         out.put("turnsNotStored", chat.turnsNotStored());

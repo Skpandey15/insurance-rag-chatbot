@@ -6,6 +6,9 @@ import com.example.ragchat.llm.DailyTokenBudget;
 import com.example.ragchat.llm.ExtractiveLlmClient;
 import com.example.ragchat.llm.LlmClient;
 import com.example.ragchat.llm.ResilientLlmClient;
+import com.example.ragchat.llm.TokenLedger;
+import com.example.ragchat.ops.ServiceMode;
+import com.example.ragchat.ops.ServiceModeSwitch;
 import java.time.Clock;
 import java.time.Duration;
 import org.slf4j.Logger;
@@ -24,7 +27,7 @@ public class LlmConfig {
      * provider=extractive-> always search mode
      */
     @Bean
-    public LlmClient llmClient(AppProperties props, LimitsProperties limits) {
+    public LlmClient llmClient(AppProperties props, LimitsProperties limits, TokenLedger ledger, ServiceModeSwitch mode) {
         AppProperties.Llm cfg = props.llm();
         LlmClient searchMode = new ExtractiveLlmClient();
 
@@ -40,12 +43,13 @@ public class LlmConfig {
         log.info("LLM: Claude model={} effort={} (with circuit breaker + search-mode fallback)", cfg.model(), cfg.effort());
         CircuitBreaker breaker = new CircuitBreaker(
                 cfg.breakerFailureThreshold(), Duration.ofSeconds(cfg.breakerOpenSeconds()), Clock.systemUTC());
-        DailyTokenBudget budget = new DailyTokenBudget(limits.dailyTokenBudget(), Clock.systemUTC());
+        DailyTokenBudget budget = new DailyTokenBudget(limits.dailyTokenBudget(), Clock.systemUTC(), ledger);
         log.info("LLM limits: {} concurrent calls (wait {} ms), {} tokens per UTC day (0 = unlimited)",
                 limits.maxConcurrentLlmCalls(), limits.llmQueueWaitMillis(), limits.dailyTokenBudget());
         return new ResilientLlmClient(
                 new ClaudeLlmClient(cfg), searchMode, breaker,
-                limits.maxConcurrentLlmCalls(), limits.llmQueueWaitMillis(), budget);
+                limits.maxConcurrentLlmCalls(), limits.llmQueueWaitMillis(), budget,
+                () -> mode.current() == ServiceMode.NORMAL);
     }
 
     private static boolean isSet(String env) {
