@@ -1,0 +1,21 @@
+
+== BEFORE: before.jar (burst 3)
+   streamed question 1: HTTP 200, 'final' event yes, stream ended properly yes, refusal text in the response no
+   streamed question 2: HTTP 200, 'final' event yes, stream ended properly NO, refusal text in the response no
+   streamed question 3: HTTP 429, 'final' event no, stream ended properly yes, refusal text in the response YES
+   streamed question 4: HTTP 429, 'final' event no, stream ended properly yes, refusal text in the response YES
+   server log: 3 ERROR lines, 'getOutputStream() has already been called' 3 times
+
+== AFTER: after_stream.jar (burst 3)
+   streamed question 1: HTTP 200, 'final' event yes, stream ended properly yes, refusal text in the response no
+   streamed question 2: HTTP 200, 'final' event yes, stream ended properly yes, refusal text in the response no
+   streamed question 3: HTTP 200, 'final' event yes, stream ended properly yes, refusal text in the response no
+   streamed question 4: HTTP 429, 'final' event no, stream ended properly yes, refusal text in the response YES
+   server log: 0 ERROR lines, 'getOutputStream() has already been called' 0 times
+PASS AFTER question 1 of the burst is answered, completely  [HTTP 200]
+PASS AFTER question 2 of the burst is answered, completely  [HTTP 200]
+PASS AFTER question 3 of the burst is answered, completely  [HTTP 200]
+PASS AFTER the fourth is refused with 429  [HTTP 429]
+PASS AFTER no ERROR line and no write into a finished stream  [0 errors, 0]
+
+5/5 checks passed (AFTER)

@@ -1,6 +1,7 @@
 package com.example.ragchat.auth;
 
 import com.example.ragchat.config.AuthProperties;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -49,7 +50,9 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) throws IOException {
-        if (verifier == null) {
+        if (verifier == null || req.getDispatcherType() == DispatcherType.ASYNC) {
+            // ASYNC is the container handing a finished stream back (a client cannot ask for it): the caller was checked when the
+            // request arrived, and a token that expired while the answer streamed must not append a refusal to it
             return true;
         }
         List<String> headers = Collections.list(req.getHeaders("Authorization"));

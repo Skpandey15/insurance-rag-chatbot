@@ -2,6 +2,7 @@ package com.example.ragchat.web;
 
 import com.example.ragchat.auth.AuthInterceptor;
 import com.example.ragchat.config.LimitsProperties;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -16,6 +17,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * shared office address does not share one allowance), otherwise the client address. Registered by {@link CustomerAccess}.
  * It is an interceptor, not a servlet filter, so the paths it covers are matched exactly as the controllers are
  * (see {@link AuthInterceptor} for the bypass this avoids).
+ *
+ * <p>Spring runs interceptors a second time when a streamed answer finishes (an ASYNC dispatch). That pass is skipped: it used to
+ * charge the caller twice for one question and, once the allowance was spent, to fail while trying to write a refusal into the
+ * finished stream.
  */
 public class RateLimitInterceptor implements HandlerInterceptor {
 
@@ -31,8 +36,8 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) throws IOException {
-        if (!"POST".equals(req.getMethod())) {
-            return true;
+        if (!"POST".equals(req.getMethod()) || req.getDispatcherType() == DispatcherType.ASYNC) {
+            return true;   // ASYNC is the container handing a finished stream back: that question was counted when it arrived
         }
         Object owner = req.getAttribute(AuthInterceptor.OWNER_ATTRIBUTE);
         if (owner == null && exempt(req)) {
