@@ -15,10 +15,10 @@ resources:
 images:
   - name: rag-chatbot
     newName: ghcr.io/skpandey15/insurance-rag-chatbot
-    digest: sha256:334bf0efaf7a9194bca9ff3ddf0a0b3854a61df039162a72f72fcbef6ee32a13
+    digest: sha256:c53a18812f947f234250e1674e4597738c5c7f7b9b25f78be1ba5c97381b1b4d
 patches:
   - target: { kind: Deployment, name: rag-chatbot }
     patch: |-
       - op: add
         path: /spec/template/metadata/annotations
-        value: { release/commit: "c5a26dceda5b038470c6719a6d6af73a1d45c8eb" }
+        value: { release/commit: "24f1c2f727445840339f0434b23bbafbafda84a5" }
