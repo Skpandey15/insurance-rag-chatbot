@@ -17,6 +17,9 @@ anonymous read access so no password had to be typed), then removed.
 | Every dashboard query after real traffic (`traffic.py`, `check_dashboard.py`) | data on all panels but two: no alert was firing, and there is no Claude |
 | Database pod calling Prometheus | blocked by the NetworkPolicy (the same pod could reach the app port) |
 | Grafana log | no errors, no plugin downloads |
+| Live: one app copy removed (`fire.py`) | `ChatbotCopyMissing` pending at once, firing about 5 minutes later |
+| Live: both copies removed | `ChatbotDown` pending within a minute, firing about 2 minutes later |
+| Live: both copies restored | no alerts left within 2 minutes |
 
 `promtool` was run inside the Prometheus pod (`TMPDIR=/prometheus`, its `/tmp` is read-only).
 
