@@ -19,7 +19,7 @@ public class ExtractiveLlmClient implements LlmClient {
     public LlmResult generate(LlmRequest request, Consumer<String> onToken) {
         List<RetrievedChunk> sources = request.sources();
         StringBuilder sb = new StringBuilder(
-                "I'm in search mode right now, so I can't write a custom answer. "
+                "I'm in search mode right now, so I can't write a custom answer, and these passages may not answer your question. "
                         + "Here are the most relevant passages from our documents:\n\n");
         int n = Math.min(MAX_PASSAGES, sources.size());
         for (int i = 0; i < n; i++) {

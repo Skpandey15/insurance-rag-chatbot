@@ -1,0 +1,55 @@
+{
+  "upgrade": {
+    "database user before": "0",
+    "the row written before": "written before the upgrade",
+    "pod security warnings": [],
+    "user ids (database, app, Prometheus, Grafana)": [
+      "999",
+      "10001",
+      "65534",
+      "472"
+    ],
+    "a question through the gateway": "200 ANSWER",
+    "Prometheus sees the app as up": [
+      "1"
+    ],
+    "restarts": 0,
+    "ERROR lines in the app log": 0,
+    "reachability": {
+      "app -> its database (needed)": "reachable",
+      "app -> api.anthropic.com:443 (needed for Claude)": "reachable",
+      "app -> Kubernetes API": "blocked",
+      "app -> Grafana": "blocked",
+      "app -> Argo CD": "blocked",
+      "grafana -> app": "blocked",
+      "grafana -> Prometheus (needed)": "reachable",
+      "another namespace -> app": "blocked",
+      "another namespace -> database": "blocked"
+    }
+  },
+  "fresh install, restricted from the start": {
+    "user ids (database, app, Prometheus, Grafana)": [
+      "999",
+      "10001",
+      "65534",
+      "472"
+    ],
+    "a question through the gateway": "200 ANSWER",
+    "Prometheus sees the app as up": [
+      "1"
+    ],
+    "restarts": 0,
+    "ERROR lines in the app log": 0,
+    "reachability": {
+      "app -> its database (needed)": "reachable",
+      "app -> api.anthropic.com:443 (needed for Claude)": "reachable",
+      "app -> Kubernetes API": "blocked",
+      "app -> Grafana": "blocked",
+      "app -> Argo CD": "blocked",
+      "grafana -> app": "blocked",
+      "grafana -> Prometheus (needed)": "reachable",
+      "another namespace -> app": "blocked",
+      "another namespace -> database": "blocked"
+    }
+  }
+}
