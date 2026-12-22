@@ -250,7 +250,14 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           image="ghcr.io/${GITHUB_REPOSITORY,,}"   # registry names are lower case
           docker tag rag-chatbot:ci "$image:$GITHUB_SHA"
-          docker push "$image:$GITHUB_SHA"
+          # The registry can fail one upload and accept the next ("unknown blob", 2026-12-22, when nothing was deployed until the
+          # job was re-run by hand). So try the push up to 4 times, waiting 15, 30 and 45 s between tries.
+          for attempt in 1 2 3 4; do
+            if docker push "$image:$GITHUB_SHA"; then break; fi
+            if [ "$attempt" -eq 4 ]; then echo "::error::the image push failed 4 times, so nothing is deployed"; exit 1; fi
+            echo "::warning::image push failed (try $attempt of 4), trying again"
+            sleep $((attempt * 15))
+          done
           digest=$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$image:$GITHUB_SHA" | grep "^$image@" | head -n1 | cut -d@ -f2)
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
