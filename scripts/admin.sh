@@ -9,7 +9,7 @@ case "$CTX" in k3d-*) ;; *) echo "Refusing: '$CTX' is not a local k3d context." 
 K="kubectl --context $CTX -n rag-chatbot"
 LOG="$(mktemp)"
 $K port-forward deploy/rag-chatbot :8765 >"$LOG" 2>&1 & PF=$!
-trap 'kill $PF 2>/dev/null || true; rm -f "$LOG"' EXIT
+trap 'kill $PF 2>/dev/null; wait $PF 2>/dev/null; rm -f "$LOG"' EXIT
 PORT=""
 for _ in $(seq 100); do
   PORT="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$LOG" | head -n 1)"
