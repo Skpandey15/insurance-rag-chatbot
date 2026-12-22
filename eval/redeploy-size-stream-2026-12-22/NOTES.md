@@ -34,8 +34,24 @@ So 2 failed requests over 4 rollouts. The likely cause (not proven; the gateway 
 moment after it has been told to stop: `k8s/app.yaml` has no `preStop` pause. The last redeploy's 46/46 was one probe over one rollout. A short `preStop`
 sleep is the usual fix. It matters more once deploys are automatic, since every merge then causes a rollout.
 
-**Fix, in the same pull request as these notes:** a 5-second `preStop` sleep and `terminationGracePeriodSeconds: 35`. It was **not yet measured** when
-committed, because it only reaches the cluster by merging. `measure_rollouts.py` is the before and after measurement.
+**Fix, in the same pull request as these notes:** a 5-second `preStop` sleep and `terminationGracePeriodSeconds: 35`. It was not yet measured when
+that pull request was committed, because it only reaches the cluster by merging. The result is below.
+
+## Measured after the merge
+
+`measure_rollouts.py 6`, six restarts under load, run before the merge and again after the pipeline had deployed `637448a` by itself (about 11 minutes
+from merge to cluster; no deploy command was run).
+
+| | page requests that failed | questions that failed |
+|---|---|---|
+| without the pause (`rollouts_before.txt`) | 73 of 2,343 | 4 of 97 |
+| with the pause (`rollouts_after.txt`) | **0 of 2,244** | **0 of 93** |
+
+Without it, failures (504 after 30 s, or an immediate 502) came in a burst at all 12 pod stops. The earlier "2 failed requests over 4 rollouts" badly
+understated the problem: that probe sent too few requests to see it.
+
+Limits: one laptop, search mode, light load, six restarts; the 5 s was not tuned; a request running longer than about 30 s could still be cut when its
+pod stops (relevant once Claude is switched on).
 
 ## Not covered
 

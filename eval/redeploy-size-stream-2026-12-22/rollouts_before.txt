@@ -1,0 +1,87 @@
+05:56:35Z preStop on the live deployment: none
+05:57:22Z restart 1: rolled out, every pod replaced
+05:58:04Z restart 2: rolled out, every pod replaced
+05:58:47Z restart 3: rolled out, every pod replaced
+05:59:24Z restart 4: rolled out, every pod replaced
+06:00:01Z restart 5: rolled out, every pod replaced
+06:00:38Z restart 6: rolled out, every pod replaced
+page: 2343 sent, 73 failed
+question: 97 sent, 4 failed
+restarts completed: 6 of 6
+  failed 05:56:51Z page: 502 after 0.00s
+  failed 05:56:52Z page: 504 after 30.00s
+  failed 05:56:52Z page: 504 after 30.00s
+  failed 05:56:52Z page: 504 after 30.00s
+  failed 05:56:52Z page: 504 after 30.00s
+  failed 05:56:53Z question: 504 after 30.00s
+  failed 05:57:02Z page: 502 after 0.00s
+  failed 05:57:02Z page: 502 after 0.01s
+  failed 05:57:03Z page: 504 after 30.00s
+  failed 05:57:03Z page: 504 after 30.00s
+  failed 05:57:03Z page: 504 after 30.00s
+  failed 05:57:03Z question: 504 after 30.00s
+  failed 05:57:04Z page: 504 after 30.00s
+  failed 05:57:33Z page: 502 after 0.01s
+  failed 05:57:34Z page: 502 after 0.00s
+  failed 05:57:34Z page: 504 after 30.00s
+  failed 05:57:34Z page: 504 after 30.01s
+  failed 05:57:35Z page: 504 after 30.00s
+  failed 05:57:35Z page: 504 after 30.00s
+  failed 05:57:35Z page: 504 after 30.00s
+  failed 05:57:44Z page: 502 after 0.00s
+  failed 05:57:45Z page: 502 after 0.00s
+  failed 05:57:45Z page: 504 after 30.00s
+  failed 05:57:45Z page: 504 after 30.00s
+  failed 05:57:45Z question: 504 after 30.00s
+  failed 05:57:46Z page: 504 after 30.00s
+  failed 05:57:46Z page: 504 after 30.00s
+  failed 05:57:46Z page: 504 after 30.00s
+  failed 05:58:15Z page: 502 after 0.00s
+  failed 05:58:16Z page: 502 after 0.00s
+  failed 05:58:16Z page: 504 after 30.00s
+  failed 05:58:16Z page: 504 after 30.00s
+  failed 05:58:16Z page: 504 after 30.00s
+  failed 05:58:17Z page: 504 after 30.00s
+  failed 05:58:17Z page: 504 after 30.01s
+  failed 05:58:17Z page: 504 after 30.01s
+  failed 05:58:27Z page: 502 after 0.00s
+  failed 05:58:27Z page: 504 after 30.00s
+  failed 05:58:27Z page: 504 after 30.00s
+  failed 05:58:28Z page: 504 after 30.00s
+  failed 05:58:28Z page: 504 after 30.00s
+  failed 05:58:28Z question: 504 after 30.00s
+  failed 05:58:58Z page: 502 after 0.00s
+  failed 05:58:58Z page: 504 after 30.00s
+  failed 05:58:58Z page: 504 after 30.00s
+  failed 05:58:58Z page: 504 after 30.00s
+  failed 05:58:59Z page: 504 after 30.00s
+  failed 05:58:59Z page: 504 after 30.00s
+  failed 05:58:59Z page: 504 after 30.01s
+  failed 05:59:04Z page: 502 after 0.00s
+  failed 05:59:04Z page: 504 after 30.00s
+  failed 05:59:04Z page: 504 after 30.00s
+  failed 05:59:05Z page: 504 after 30.00s
+  failed 05:59:05Z page: 504 after 30.00s
+  failed 05:59:05Z page: 504 after 30.00s
+  failed 05:59:35Z page: 502 after 0.00s
+  failed 05:59:35Z page: 504 after 30.00s
+  failed 05:59:35Z page: 504 after 30.00s
+  failed 05:59:36Z page: 504 after 30.00s
+  failed 05:59:36Z page: 504 after 30.00s
+  failed 05:59:36Z page: 504 after 30.00s
+  failed 05:59:37Z page: 504 after 30.00s
+  failed 05:59:41Z page: 502 after 0.00s
+  failed 06:00:12Z page: 502 after 0.00s
+  failed 06:00:12Z page: 504 after 30.00s
+  failed 06:00:12Z page: 504 after 30.01s
+  failed 06:00:13Z page: 504 after 30.00s
+  failed 06:00:13Z page: 504 after 30.00s
+  failed 06:00:13Z page: 504 after 30.00s
+  failed 06:00:13Z page: 504 after 30.01s
+  failed 06:00:18Z page: 502 after 0.00s
+  failed 06:00:18Z page: 502 after 0.00s
+  failed 06:00:18Z page: 504 after 30.00s
+  failed 06:00:18Z page: 504 after 30.00s
+  failed 06:00:19Z page: 504 after 30.00s
+  failed 06:00:19Z page: 504 after 30.00s
+  failed 06:00:19Z page: 504 after 30.00s
