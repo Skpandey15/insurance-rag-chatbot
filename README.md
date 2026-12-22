@@ -228,6 +228,14 @@ echo "why" > HOLD && git add HOLD && git commit -m "Hold releases"
 git push
 ```
 
+**Going back past the hardening release of 2026-12-22 (#44)?** Its predecessors run the database and a start-up container as
+root, which the namespace now refuses: the database would stop and not come back. Lower the standard first, and raise it again
+afterwards:
+
+```bash
+kubectl --context k3d-platform label --overwrite namespace rag-chatbot pod-security.kubernetes.io/enforce=baseline
+```
+
 The `HOLD` file stops the next merge from deploying over the rollback (CI still publishes the image, and says it did not release it).
 Fix the problem on `main` through a pull request; just before merging the fix, lift the hold (`git rm HOLD && git commit -m unhold && git push`).
 To go forward again without a fix, revert your revert and lift the hold.
@@ -328,6 +336,11 @@ age (`rag_backup_age_seconds`), and an alert fires after 26 hours without one.
 - **A new backup now:** `kubectl -n rag-chatbot create job backup-now --from=cronjob/postgres-backup`
 - On a cluster set up earlier, `argocd/project.yaml` has to be applied first: it now allows the CronJob and its volume. Until the
   first backup runs, Argo CD shows the volume as "Progressing".
+
+## Runbooks
+
+What to do when answers are wrong, Claude fails, the app or database is down, a backup is missing or data must be erased:
+[`docs/RUNBOOKS.md`](docs/RUNBOOKS.md). Operator calls go through `scripts/admin.sh`.
 
 ## Following one request (logs)
 
@@ -671,7 +684,7 @@ The launch-blocking items here are put in order, with "done when" checks, in [Pa
 | Redis session store | **Not needed for now.** Sessions can live in Postgres (`app.session-store=postgres`), which removes the single-instance limit with no new infrastructure. Redis would only matter for lower latency at high volume |
 | Blue/green index with an eval gate before promotion | v2. Today re-indexing replaces a document atomically, but there is no staged index |
 | Real authN/Z on admin endpoints, an identity provider actually connected, bot protection | Admin has only a shared-secret token. Customer authentication exists but is optional (off in the cluster); it uses a maintained JWT library with key-set rotation, tested only against a stand-in provider (see Caller authentication). Rate limits exist per pod and at the gateway |
-| Semantic/response caching, cost budgets, tracing dashboards | v2 |
+| Semantic/response caching, per-customer cost budgets, tracing | v2. One daily token budget for the whole service exists |
 | Real groundedness check | Today: "answer cites at least one valid source, or explicitly abstains". Not a claim-by-claim verification |
 | Filtered ANN caveat | At this size Postgres scans exactly. At scale, pgvector's HNSW + filters can return fewer than K rows (see pgvector iterative scans) |
 
@@ -694,7 +707,7 @@ with no status line is still open.
    per-conversation limits at the gateway), add a daily token budget that switches the app to search mode once spent (that
    fallback already exists), and set a spending limit on the Console organization. *Done when:* a scripted burst of 1,000
    requests gets HTTP 429s and the day's spend stops at the budget.
-   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. The token budget is per pod. A gateway-level limit is now in place (see Operating notes): over one minute a client sending 4 requests a second got 39 to 42 through, which is one shared bucket (two per-pod buckets would allow about 80), and no pod's own limiter had to refuse anything. Short bursts are not exact: 11 to 36 of 30 to 40 simultaneous requests got through, most likely because Traefik starts fresh buckets whenever it reloads its configuration, which is frequent on this unstable cluster; I did not prove that. Traefik keeps the counters in memory, so with several Traefik replicas the limit is per replica. Caller authentication now exists (`app.auth.mode=jwt`: signed bearer tokens, each conversation bound to its caller, the rate limit counted per caller; 43 live checks against a real database with independently minted tokens, including unsigned tokens, algorithm confusion and a caller using another's conversation). **Since (2026-12-21):** the token checks use a maintained library (Nimbus JOSE + JWT) with key-set rotation, tested only against a stand-in provider; 39 of the 43 live checks were re-run on it and passed (see Caller authentication). Not done: there is no real identity provider or token revocation, the cluster still runs with it off, bot protection for anonymous use, and the spending limit in the Console (yours to set).
+   **Status:** Partly. A per-client rate limit answers 429 with `Retry-After`, and a daily token budget switches the app to search mode once spent. Checked: bursts of 60 to 80 requests locally and through the ingress (not 1,000); with live Claude, a 2,000-token budget was spent by two real calls and the next answer was search mode with no Claude call. The token budget was per pod then (shared since 2026-12-22, see [Operating notes](#deploy-to-kubernetes-local-k3d)). A gateway-level limit is now in place (see Operating notes): over one minute a client sending 4 requests a second got 39 to 42 through, which is one shared bucket (two per-pod buckets would allow about 80), and no pod's own limiter had to refuse anything. Short bursts are not exact: 11 to 36 of 30 to 40 simultaneous requests got through, most likely because Traefik starts fresh buckets whenever it reloads its configuration, which is frequent on this unstable cluster; I did not prove that. Traefik keeps the counters in memory, so with several Traefik replicas the limit is per replica. Caller authentication now exists (`app.auth.mode=jwt`: signed bearer tokens, each conversation bound to its caller, the rate limit counted per caller; 43 live checks against a real database with independently minted tokens, including unsigned tokens, algorithm confusion and a caller using another's conversation). **Since (2026-12-21):** the token checks use a maintained library (Nimbus JOSE + JWT) with key-set rotation, tested only against a stand-in provider; 39 of the 43 live checks were re-run on it and passed (see Caller authentication). Not done: there is no real identity provider or token revocation, the cluster still runs with it off, bot protection for anonymous use, and the spending limit in the Console (yours to set).
 3. **Limit what one client can do to the service.** The app used to accept any `conversationId`, keep every session it was
    given until the 30-minute TTL, and let every request call Claude at once. Now only ids the server issued (UUIDs) are accepted
    (anything else is a 400), live sessions are capped (new ones get a 503), and a concurrency limit sits in front of the Claude
@@ -708,8 +721,9 @@ with no status line is still open.
    **Status:** Partly. The ingress now routes only the UI, `/v1/chat*` and `/v1/feedback`; on the cluster `/v1/admin/*`, `/healthz` and `/readyz` return 404 from outside, and admin still works through a port-forward with the token (401 without it). Not done: SSO or mTLS.
 5. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
    registry (today the image is loaded straight into the node). *Done when:* the key can be rotated without a redeploy.
-   **Status:** Partly (2026-12-22). With automatic deployment the cluster pulls the image from ghcr.io, pinned by digest. Not done:
-   TLS, a secret manager, key rotation.
+   **Status:** Partly (2026-12-22). With automatic deployment the cluster pulls the image from ghcr.io, pinned by digest. The service
+   has its own database user, network traffic is denied unless listed, every pod is non-root, and responses carry browser security
+   headers (see "Hardening" above). Not done: a trusted TLS certificate, a secret manager, key rotation without a restart.
 
 ### Phase 1: survive failures and more than one copy
 
@@ -735,7 +749,7 @@ with no status line is still open.
    scratch copies: fresh, a copy of the cluster's own database, an old one missing columns and indexes, two pods at the same instant, locks held, an edited migration:
    **15 of 15**, and the catalog Flyway builds is identical to the old script's (`eval/flyway-2026-12-21/`). **Not met:** rolling back (the free edition has no undo
    migrations: a bad change is fixed by a new forward migration); nothing stops a later migration from taking a long table lock (only V1 has the catalog-checking helpers);
-   the application's own database user runs the migrations. **Since (2026-12-22):** the cluster was redeployed with this build. The populated database was recorded at
+   (the application's own database user ran the migrations until 2026-12-22; a start-up container does it as the owner now). **Since (2026-12-22):** the cluster was redeployed with this build. The populated database was recorded at
    version 0 and V1 ran in 12 ms; one client asking every 3 seconds through the ingress had 46 of 46 requests answered 200 across the rollout, including the time old
    and new pods ran side by side (`eval/redeploy-batch-2026-12-22/`; light traffic, not a load test).
 10. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
@@ -755,12 +769,13 @@ with no status line is still open.
     caller waited, 429s and 503s included, with buckets) and its JVM and connection-pool meters. Checked: 390 unit tests, 25 mutations caught, and a
     live run of the real jar, 21 of 21 (a burst of 16 on one slot: the server's admitted and refused counters and its request timer equal what the
     callers saw). Sourcery's seven review comments were each checked: five were right and fixed, one was wrong for this Micrometer version (and is
-    pinned by a test), one is a limit that is documented (tokens spent in a Claude stream that fails part-way are not counted). **Not done:** tracing
+    pinned by a test), one was a limit documented then and fixed on 2026-12-22 (tokens spent in a Claude stream that fails part-way are now
+    counted against the budget). **Not done:** tracing
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
     **Since (2026-12-22):** Prometheus, a Grafana dashboard and twelve alerts run in the cluster, scraping with a read-only token (see
     [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, a dashboard watched during a load test,
-    and a drill of every alert (two were fired for real, all ten in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
+    and a drill of every alert (two were fired for real, all twelve in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
@@ -823,8 +838,7 @@ established), and about the old value with 1000 ms. Both settings need the agree
    the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
    job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
    a legal sign-off of the retention period; who may read the log (today: anyone with database access; there is no
-   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are redacted only with a switch that is off in the cluster (dates of birth after a birth word, and US street addresses, are always; by pattern, not measured on real data); backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
-   real data.
+   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are redacted only with a switch that is off in the cluster (dates of birth after a birth word, and US street addresses, are always; by pattern, not measured on real data); redaction recall on real data. (Backups leave the chat tables out, so they keep nothing that was deleted: step 8.)
 
 ### Phase 3: make the answers trustworthy
 
@@ -849,6 +863,7 @@ established), and about the old value with 1000 ms. Both settings need the agree
 20. **Shadow, then canary.** Run it silently beside human agents (answers logged, not shown) and compare; then staff only; then a
     small share of customers with a one-step kill switch back to search mode or hand-off only. Widen only while the dashboards
     from step 11 stay inside their thresholds.
+    **Status:** Open. The one-step switch exists (`PUT /v1/admin/mode`, every pod within 5 s); there is no shadow or canary.
 
 ### Launch gate
 
@@ -856,6 +871,9 @@ I would call it production only when all of these hold: Phases 0 to 2 are done a
 assumed; compliance sign-off is on record; the fresh-holdout result meets the bar agreed beforehand; there is an on-call owner
 and a runbook for "Claude is down", "database is down", "a customer reports a wrong answer" and "spend spike"; and the rollback
 and the kill switch have been exercised once.
+
+**Where the gate stands (2026-12-22): not met.** Runbooks exist ([`docs/RUNBOOKS.md`](docs/RUNBOOKS.md)). Missing: Phases 0 to 2
+in full, compliance sign-off, a fresh-holdout result against an agreed bar, and anyone on call.
 
 ## Layout
 
