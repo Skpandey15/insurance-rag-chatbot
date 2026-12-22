@@ -54,6 +54,12 @@ groups:
         labels: { severity: warning }
         annotations: { summary: "Requests have been waiting for a database connection for 5 minutes." }
 
+      - alert: ChatbotSwitchedDown
+        expr: max(rag_service_mode{job="rag-chatbot"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "The kill switch is on (search only or hand-off only). Turn it back to normal when the cause is fixed." }
+
       # The next two have data only in Claude mode.
       - alert: ClaudeBreakerOpen
         expr: max(rag_llm_breaker_open{job="rag-chatbot"}) == 1
@@ -64,4 +70,4 @@ groups:
       - alert: ClaudeTokenBudgetNearlySpent
         expr: max(rag_llm_daily_tokens_used{job="rag-chatbot"} / (rag_llm_daily_tokens_limit{job="rag-chatbot"} > 0)) > 0.8
         labels: { severity: warning }
-        annotations: { summary: "A pod has spent more than 80% of its daily token budget." }
+        annotations: { summary: "More than 80% of the day's Claude token budget is spent." }
