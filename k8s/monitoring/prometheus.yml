@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/config/alerts.yml
+
+scrape_configs:
+  # One target per chatbot pod: the headless Service's DNS answer lists them, so Prometheus needs no Kubernetes API access.
+  - job_name: rag-chatbot
+    metrics_path: /v1/admin/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/metrics-token   # reads metrics only; not the admin token
+    dns_sd_configs:
+      - names: [rag-chatbot-metrics]
+        type: A
+        port: 8765
+        refresh_interval: 15s
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

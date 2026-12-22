@@ -9,15 +9,16 @@ resources:
   - pdb.yaml
   - networkpolicy.yaml
   - ingress.yaml
+  - monitoring
 
 # ---- appended by scripts/release.sh ----
 images:
   - name: rag-chatbot
     newName: ghcr.io/skpandey15/insurance-rag-chatbot
-    digest: sha256:c1249a161d93db5ce4a42f6d7420f87302e104c327db9d89b3796c12df8cd324
+    digest: sha256:d1400b5f904d1e8473c3c06b1eee8667b7d91d31a4a9489c5a5049a58423aa08
 patches:
   - target: { kind: Deployment, name: rag-chatbot }
     patch: |-
       - op: add
         path: /spec/template/metadata/annotations
-        value: { release/commit: "714c9f4de0528a671e30f22ce59851a02cbb7249" }
+        value: { release/commit: "a853c8a7ddd6b09c39464bb062275c0f123a4656" }
