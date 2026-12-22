@@ -131,8 +131,11 @@ function handleEvent(raw, ui) {
   const payload = JSON.parse(data.join('\n'));
   if (name === 'token') { ui.bubble.textContent += payload.t; logEl.scrollTop = logEl.scrollHeight; }
   else if (name === 'final') renderFinal(ui.meta, payload);
-  else if (name === 'error') { ui.bubble.textContent = payload.message; }
+  else if (name === 'error') { ui.bubble.textContent = payload.message + reference(ui.requestId); }
 }
+
+// Shown with an error so that the person reporting it can quote what the server's log lines are filed under.
+function reference(id) { return id ? ' (reference ' + id + ')' : ''; }
 
 // When the service requires sign-in (app.auth.mode=jwt), the page that embeds this chat defines
 //   window.RAG_CHAT_TOKEN_PROVIDER = async () => '<a current bearer token from your identity provider>';
@@ -156,6 +159,7 @@ async function ask(text) {
   };
   try {
     const res = await fetch('/v1/chat', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(body) });
+    ui.requestId = res.headers.get('X-Request-Id');
     if (!res.ok || !res.body) {
       // 429 (too many requests) and 503 (busy / temporarily unavailable) carry a customer-safe message.
       // The gateway's own refusals are plain text (no JSON), so give the common ones a friendly default.
@@ -165,7 +169,7 @@ async function ask(text) {
               : res.status === 503 ? 'The service is busy right now. Please try again in a moment.'
               : 'Request failed (' + res.status + ').';
       try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* not JSON: keep the generic text */ }
-      ui.bubble.textContent = msg;
+      ui.bubble.textContent = msg + reference(ui.requestId);
       return;
     }
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';

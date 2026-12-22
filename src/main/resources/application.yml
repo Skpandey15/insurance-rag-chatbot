@@ -5,6 +5,10 @@ server:
 # Metrics (Micrometer, Prometheus text format). The ONLY way out is GET /v1/admin/metrics, which sits under the admin guard and is
 # not routed by the ingress. Spring Boot's actuator endpoints are switched off on purpose: "exclude *" leaves none on the web,
 # so /actuator/** does not exist. See observability/ServiceMetrics and chat/ChatMetrics for what is measured.
+logging:
+  pattern:
+    correlation: "[req=%X{requestId:--}] "   # the X-Request-Id of the request being served (RequestIdFilter); "-" outside one
+
 management:
   endpoints:
     web:

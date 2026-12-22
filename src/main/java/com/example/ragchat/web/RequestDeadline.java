@@ -3,6 +3,7 @@ package com.example.ragchat.web;
 import com.example.ragchat.chat.CommitGate;
 import com.example.ragchat.config.AppProperties;
 import com.example.ragchat.config.TimeoutProperties;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -13,6 +14,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -82,7 +84,8 @@ public class RequestDeadline implements DisposableBean {
             return work.get();
         }
         CommitGate gate = new CommitGate();
-        Future<T> future = workers.submit(() -> gate.bindAround(work));
+        Supplier<T> logged = inCallersLogContext(work);
+        Future<T> future = workers.submit(() -> gate.bindAround(logged));
         try {
             return future.get(deadlineMillis, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
@@ -142,20 +145,25 @@ public class RequestDeadline implements DisposableBean {
      */
     public void runAsync(Runnable body, Runnable onTimeout) {
         CommitGate gate = new CommitGate();
-        Future<?> future = workers.submit(() -> gate.bindAround(() -> {
+        Supplier<Object> logged = inCallersLogContext(() -> {
             body.run();
             return null;
-        }));
+        });
+        Future<?> future = workers.submit(() -> gate.bindAround(logged));
         if (deadlineMillis <= 0) {
             return;
         }
+        Supplier<Object> timedOut = inCallersLogContext(() -> {
+            onTimeout.run();
+            return null;
+        });
         Thread.ofVirtual().name("deadline-", 0).start(() -> {
             try {
                 future.get(deadlineMillis, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
                 if (gate.tryCancel()) {
                     if (future.cancel(true)) {   // false = it finished in the meantime: nothing to report
-                        onTimeout.run();
+                        timedOut.get();
                     }
                     return;
                 }
@@ -164,7 +172,7 @@ public class RequestDeadline implements DisposableBean {
                     future.get(commitGraceMillis, TimeUnit.MILLISECONDS);
                 } catch (TimeoutException late) {
                     if (future.cancel(true)) {
-                        onTimeout.run();
+                        timedOut.get();
                     }
                 } catch (InterruptedException | ExecutionException | CancellationException done) {
                     // finished or failed on its own
@@ -173,6 +181,21 @@ public class RequestDeadline implements DisposableBean {
                 // finished or failed on its own; the body reports its own errors
             }
         });
+    }
+
+    /** Work handed to another thread logs under the same request id as the thread that asked for it. */
+    private static <T> Supplier<T> inCallersLogContext(Supplier<T> work) {
+        Map<String, String> context = MDC.getCopyOfContextMap();
+        return () -> {
+            if (context != null) {
+                MDC.setContextMap(context);
+            }
+            try {
+                return work.get();
+            } finally {
+                MDC.clear();   // the thread is one of ours and was made for this task
+            }
+        };
     }
 
     @Override
