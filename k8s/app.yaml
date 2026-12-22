@@ -24,6 +24,7 @@ spec:
     metadata:
       labels: { app: rag-chatbot }
     spec:
+      terminationGracePeriodSeconds: 35      # the 5 s preStop pause below, plus the usual 30 s to finish what is in flight
       initContainers:
         - name: wait-for-postgres
           image: pgvector/pgvector:pg17
@@ -34,6 +35,11 @@ spec:
           image: rag-chatbot:local
           imagePullPolicy: IfNotPresent      # the image is loaded into the cluster by scripts/deploy-k3d.sh, never pulled
           ports: [{ containerPort: 8765, name: http }]
+          # A pod that has been told to stop keeps serving for 5 s while the gateway and the Service stop sending to it. Without the
+          # pause a request can reach a pod that is already closing (2026-12-22: one 30 s hang and one 502 over four rollouts).
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }          # built into Kubernetes 1.30+, needs no shell in the image
           env:
             - { name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/ragchat" }
             - { name: SPRING_DATASOURCE_USERNAME, value: rag }
