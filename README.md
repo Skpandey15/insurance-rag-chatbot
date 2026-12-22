@@ -48,7 +48,11 @@ APP_LLM_PROVIDER=claude ./mvnw spring-boot:run     # needed with `ant auth login
 `ant` is Anthropic's CLI (`brew install anthropics/tap/ant`). Settings live under `app.llm` in
 `src/main/resources/application.yml`: model (default `claude-opus-5-5`), `effort` (default `low`, the main
 latency/cost lever), `max-tokens`, timeout, circuit-breaker. Server-side refusal fallback is enabled.
-If Claude fails or the breaker is open, the customer still gets search mode instead of an error.
+If Claude fails or the breaker is open, the customer still gets search mode instead of an error. That includes a Claude that
+hangs, or asks for a long wait because of a rate limit: each question gets **one attempt** (SDK retries are off), which ends
+after `timeout-seconds` (30) at the latest. Until 2026-12-22 those two cases ended in a 503 at the 45 s request deadline: the
+SDK retried twice on its own, and a network timeout was mistaken for the deadline's cancel. The price of no retries is that
+one brief error goes straight to search mode. Tested against a stand-in for the API (`ClaudeFailureFallbackTest`), not live.
 
 > **Live-tested once, on 2026-12-20** (17 questions, below). It works, with the known problems listed there.
 
@@ -391,6 +395,7 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | A database statement runs longer than the limit, or waits for a lock someone else holds | 503 + `Retry-After: 5` | Postgres itself enforces `statement_timeout` (5 s) and `lock_timeout` (3 s), set for every pooled connection in `spring.datasource.hikari.data-source-properties.options` |
 | The database host goes silent (no error, no answer) | 503 once the driver gives up | `socketTimeout` (130 s, above the 120 s batch limit), `connectTimeout` (3 s): the backstop when the server cannot enforce anything |
 | A chat request is still running after its deadline (slow database, slow Claude call, anything without a limit of its own) | `POST /v1/chat/sync`: 503 + `Retry-After: 5`. `POST /v1/chat` (stream): an `error` event, because the status line is already 200 | `app.timeouts.request-deadline-seconds` (45; must exceed `app.llm.timeout-seconds`, 30; 0 = off) |
+| Claude returns an error or a rate limit, or takes longer than the timeout | A search-mode answer (`degraded: true`) after one attempt; it counts against the circuit breaker (3 in a row open it for 30 s). A streamed answer cut half way is followed by the passages | `app.llm.timeout-seconds` (30), `breaker-failure-threshold` (3), `breaker-open-seconds` (30) |
 | More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
 | The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (100,000 input + output tokens per instance, about $0.75 a day at list prices; the Console's monthly spend limit is the real cap) |
 

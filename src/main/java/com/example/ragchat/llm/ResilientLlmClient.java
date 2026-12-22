@@ -115,19 +115,30 @@ public class ResilientLlmClient implements LlmClient {
         return fallback.generate(request, onToken).asDegraded();
     }
 
-    /** True when the thread was interrupted, or the failure was caused by an interrupt (the driver may clear the flag). */
+    /**
+     * True when the thread was interrupted, or the failure was caused by an interrupt (the driver may clear the flag).
+     * A network timeout is also an {@link java.io.InterruptedIOException} in Java, but it is Claude being slow, not us
+     * cancelling: it must fall back and count against the breaker.
+     */
     private static boolean wasInterrupted(Throwable e) {
         if (Thread.currentThread().isInterrupted()) {
             return true;
         }
         for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof InterruptedException
-                    || t instanceof java.io.InterruptedIOException
+                    || (t instanceof java.io.InterruptedIOException io && !isTimeout(io))
                     || t instanceof java.nio.channels.ClosedByInterruptException) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** The JDK's socket timeout, and the two messages OkHttp and Okio use for their own. */
+    private static boolean isTimeout(java.io.InterruptedIOException e) {
+        return e instanceof java.net.SocketTimeoutException
+                || "timeout".equals(e.getMessage())
+                || "deadline reached".equals(e.getMessage());
     }
 
     private boolean acquireSlot() {
