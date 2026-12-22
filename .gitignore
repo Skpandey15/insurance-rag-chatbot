@@ -8,4 +8,7 @@ target/
 # Downloaded model files (run scripts/fetch-model.sh) and local build output
 models/
 study/.build/
+# Maven downloads carried between CI builds of the image; only the placeholder is committed
+.m2-seed/*
+!.m2-seed/.keep
 *.log

@@ -115,12 +115,30 @@ jobs:
           path: models
           key: model-${{ hashFiles('scripts/fetch-model.sh') }}
       - run: ./scripts/fetch-model.sh
+      # Maven runs inside the image build and cannot see the runner's own cache, so every build fetched everything from Maven Central,
+      # which answered HTTP 429 on all four tries several times on 2026-12-22 (and a failed build here also means no deploy).
+      - name: Cache the Maven files the image build downloads
+        id: m2
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .m2-seed
+          key: image-m2-${{ hashFiles('pom.xml', 'Dockerfile') }}
+          restore-keys: image-m2-
       - name: Build the image
         run: >
           docker build -t rag-chatbot:ci
           --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
           --label org.opencontainers.image.revision=${{ github.sha }}
           .
+      # Only when pom.xml or the Dockerfile changed: the build stage is already in the builder's cache, so this downloads nothing.
+      - name: Keep the downloaded Maven files for the next build
+        if: steps.m2.outputs.cache-hit != 'true'
+        run: |
+          docker build -q --target build -t rag-chatbot:build .
+          id="$(docker create rag-chatbot:build)"
+          docker cp "$id:/m2/." .m2-seed/
+          docker rm "$id" > /dev/null
+          echo "Maven files kept for the next image build: $(du -sh .m2-seed | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
       # The image is published: the optional name-redaction model (113 MB, only fetched by scripts/fetch-ner-model.sh) must not ride along.
       - name: The optional name-redaction model is not in the image
         run: docker run --rm --entrypoint sh rag-chatbot:ci -c 'test ! -e /app/models/xenova-bert-base-ner'
