@@ -1,5 +1,5 @@
 # Argo CD keeps the cluster equal to the `deploy` branch, which CI writes after every merge to main (scripts/release.sh).
-# It polls (every 2 to 3 minutes by default): the cluster is not reachable from GitHub, so there is no webhook.
+# It polls (a push was picked up after 1 to 5 minutes): the cluster is not reachable from GitHub, so there is no webhook.
 # selfHeal: a manual `kubectl edit/apply` of these objects is undone. No finalizer: deleting this application leaves them running.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
