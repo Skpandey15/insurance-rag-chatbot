@@ -233,6 +233,44 @@ documentation says new packages start private; check its visibility if you set t
 - **Not deployed by a merge:** `k8s/namespace.yaml` and `argocd/`; re-run `scripts/install-gitops.sh` after changing them.
 - **Secrets are not in git.** `rag-chatbot-secrets` is created in the cluster by the script; no Claude credential is put there.
 
+## Monitoring (Prometheus and Grafana)
+
+`k8s/monitoring/` is deployed with the app. **It shows problems; it does not tell anyone about them.** There is no Alertmanager or
+contact point, so a firing alert is only visible if somebody looks.
+
+```
+chatbot pods /v1/admin/metrics  <--scrape every 15 s--  Prometheus (15 days, 2 Gi volume)  <--query--  Grafana
+```
+
+**Open Grafana:** `http://grafana.demo.localhost:18081`, user `admin`. The password was generated on your cluster:
+
+```bash
+kubectl --context k3d-platform -n rag-chatbot get secret rag-chatbot-monitoring -o jsonpath='{.data.grafana-admin-password}' | base64 -d; echo
+```
+
+The home page is the chatbot dashboard: copies up, alerts firing, answers by decision, answer time, errors, refusals, database
+connections, heap, CPU, tokens and ratings. It comes from `k8s/monitoring/chatbot.json`; edits made in the browser are not kept.
+
+**Alerts** (`k8s/monitoring/alerts.yml`): no copy reachable, one copy missing, more than 5% server errors, many ERROR log lines,
+more than 5% of chats refused as busy, slow answers, a turn not saved, waiting for a database connection, and two for Claude mode
+(circuit breaker open, token budget nearly spent). The thresholds are first guesses, not service objectives.
+
+How access is limited:
+- Prometheus holds a **metrics token** that reads `/v1/admin/metrics` and nothing else, never the admin token.
+- Prometheus has no sign-in, so a NetworkPolicy lets only Grafana call it. Its own screen needs a port-forward:
+  `kubectl --context k3d-platform -n rag-chatbot port-forward svc/prometheus 19090:9090`.
+- Grafana has a sign-in and is on the ingress, which k3d publishes on every interface: others on your network can reach its
+  sign-in page.
+
+On a cluster that already runs Argo CD, adding this needs two manual steps first (a new Secret, and ConfigMaps allowed for the app):
+
+```bash
+./scripts/ensure-secrets.sh k3d-platform
+kubectl --context k3d-platform apply -f argocd/project.yaml
+```
+
+Not covered: notifications, log collection, tracing, Postgres and Traefik metrics, and monitoring of the monitoring itself.
+
 ## API
 
 | Endpoint | Purpose |
@@ -627,6 +665,9 @@ with no status line is still open.
     pinned by a test), one is a limit that is documented (tokens spent in a Claude stream that fails part-way are not counted). **Not done:** tracing
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
+    **Since (2026-12-22):** Prometheus, a Grafana dashboard and ten alerts run in the cluster, scraping with a read-only token (see
+    [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, notifications, a dashboard watched during a load test,
+    and a drill of every alert (two were fired for real, all ten in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
@@ -748,5 +789,6 @@ scripts/install-gitops.sh  one-time setup of automatic deployment (Argo CD) in a
 scripts/release.sh    run by CI: writes a release to the `deploy` branch
 argocd/               what Argo CD deploys, and what it is allowed to touch
 k8s/ Dockerfile       manifests and image recipe
+k8s/monitoring/       Prometheus, Grafana, the dashboard and the alert rules
 data/lexicon.tsv      customer words -> document words
 ```

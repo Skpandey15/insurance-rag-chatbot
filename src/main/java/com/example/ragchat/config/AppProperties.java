@@ -9,6 +9,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <p>{@code adminToken}: if set, /v1/admin/** requires header X-Admin-Token with this value; if blank, those
  * endpoints accept loopback callers only.
+ *
+ * <p>{@code metricsToken}: a scraper's token. Sent as {@code Authorization: Bearer}, it may read /v1/admin/metrics
+ * and nothing else; blank = no such token.
  */
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(
@@ -21,7 +24,8 @@ public record AppProperties(
         Relevance relevance,
         Chunking chunking,
         Chat chat,
-        Llm llm) {
+        Llm llm,
+        String metricsToken) {
 
     /**
      * @param minVectorSimilarity below this, nothing relevant exists: NO_ANSWER

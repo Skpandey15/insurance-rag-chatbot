@@ -121,4 +121,15 @@ class ChatMetricsTest {
         assertThat(count("rag.chat.deadline_exceeded", "endpoint", "stream")).isEqualTo(2);
         assertThat(registry.find("rag.chat.deadline_exceeded").counters()).hasSize(2);
     }
+
+    @Test
+    void startUpGivesPrometheusAZeroToCountTheFirstEventFrom() {
+        var fresh = new io.micrometer.prometheusmetrics.PrometheusMeterRegistry(io.micrometer.prometheusmetrics.PrometheusConfig.DEFAULT);
+        new ChatMetrics(fresh).startAtZero();
+        assertThat(fresh.scrape()).contains(
+                "rag_chat_answers_total{decision=\"ANSWER\",degraded=\"false\",handoff=\"false\"} 0.0",
+                "rag_chat_answers_total{decision=\"HANDOFF\",degraded=\"true\",handoff=\"true\"} 0.0",
+                "rag_chat_deadline_exceeded_total{endpoint=\"sync\"} 0.0",
+                "rag_feedback_total{rating=\"down\"} 0.0");
+    }
 }

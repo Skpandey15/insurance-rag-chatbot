@@ -2,6 +2,7 @@ package com.example.ragchat.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.example.ragchat.chat.ChatMetrics;
 import com.example.ragchat.chat.ChatResult;
@@ -18,7 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class MetricsControllerTest {
 
     private static MockMvc mvc(String token, PrometheusMeterRegistry registry) {
-        AdminAccess guard = new AdminAccess(new AppProperties(null, null, null, token, false, null, null, null, null, null));
+        AdminAccess guard = new AdminAccess(new AppProperties(null, null, null, token, false, null, null, null, null, null, null));
         return MockMvcBuilders.standaloneSetup(new MetricsController(registry))
                 .addMappedInterceptors(new String[] {"/v1/admin/**"}, guard)
                 .build();
@@ -67,6 +68,65 @@ class MetricsControllerTest {
         var other = mvc.perform(get("/v1/admin/metrics").with(from("10.42.0.17"))).andReturn().getResponse();
         assertThat(other.getStatus()).isEqualTo(403);
         assertThat(other.getContentAsString()).doesNotContain("rag_chat");
+    }
+
+    /** Stands for every other admin route: the metrics token must open none of them. */
+    @org.springframework.web.bind.annotation.RestController
+    static class OtherAdminRoutes {
+        @org.springframework.web.bind.annotation.GetMapping("/v1/admin/stats")
+        String stats() {
+            return "stats";
+        }
+
+        @org.springframework.web.bind.annotation.PostMapping("/v1/admin/reindex")
+        String reindex() {
+            return "reindexed";
+        }
+    }
+
+    private static MockMvc withScraper(String adminToken, String metricsToken) {
+        AdminAccess guard = new AdminAccess(new AppProperties(
+                null, null, null, adminToken, false, null, null, null, null, null, metricsToken));
+        return MockMvcBuilders.standaloneSetup(new MetricsController(registryWithOneAnswer()), new OtherAdminRoutes())
+                .addMappedInterceptors(new String[] {"/v1/admin/**"}, guard)
+                .build();
+    }
+
+    private static int status(MockMvc mvc, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder req)
+            throws Exception {
+        return mvc.perform(req.with(from("10.42.0.17"))).andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    void theMetricsTokenReadsTheMetricsAndNothingElse() throws Exception {
+        MockMvc mvc = withScraper("s3cret", "scr4pe");
+        assertThat(status(mvc, get("/v1/admin/metrics").header("Authorization", "Bearer scr4pe"))).isEqualTo(200);
+        assertThat(status(mvc, get("/v1/admin/stats").header("Authorization", "Bearer scr4pe"))).isEqualTo(401);
+        assertThat(status(mvc, post("/v1/admin/reindex").header("Authorization", "Bearer scr4pe"))).isEqualTo(401);
+        assertThat(status(mvc, post("/v1/admin/reindex").header("X-Admin-Token", "scr4pe"))).isEqualTo(401);
+        assertThat(status(mvc, get("/v1/admin/metrics").header("X-Admin-Token", "scr4pe"))).isEqualTo(401);
+        assertThat(status(mvc, post("/v1/admin/reindex").header("X-Admin-Token", "s3cret"))).isEqualTo(200);  // the admin still can
+    }
+
+    @Test
+    void aWrongOrBadlyFormedMetricsTokenIsRefused() throws Exception {
+        MockMvc mvc = withScraper("s3cret", "scr4pe");
+        for (String header : List.of("Bearer scr4pE", "Bearer scr4pe2", "Bearer ", "scr4pe", "Basic scr4pe", "Bearer s3cret")) {
+            assertThat(status(mvc, get("/v1/admin/metrics").header("Authorization", header))).as(header).isEqualTo(401);
+        }
+    }
+
+    @Test
+    void withNoMetricsTokenAnEmptyBearerOpensNothing() throws Exception {
+        MockMvc mvc = withScraper("s3cret", "");
+        assertThat(status(mvc, get("/v1/admin/metrics").header("Authorization", "Bearer "))).isEqualTo(401);
+    }
+
+    @Test
+    void theScraperWorksWhereNoAdminTokenIsSet() throws Exception {
+        MockMvc mvc = withScraper("", "scr4pe");
+        assertThat(status(mvc, get("/v1/admin/metrics").header("Authorization", "Bearer scr4pe"))).isEqualTo(200);
+        assertThat(status(mvc, get("/v1/admin/stats").header("Authorization", "Bearer scr4pe"))).isEqualTo(403);
     }
 
     @Test

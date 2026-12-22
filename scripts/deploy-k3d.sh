@@ -49,6 +49,7 @@ echo "==> Applying manifests"
 ./scripts/ensure-secrets.sh "$CTX"
 EXISTED=0; $K -n "$NS" get deploy rag-chatbot >/dev/null 2>&1 && EXISTED=1
 $K apply -f k8s/postgres.yaml -f k8s/app.yaml -f k8s/pdb.yaml -f k8s/networkpolicy.yaml -f k8s/ingress.yaml
+$K apply -k k8s/monitoring
 # Same image tag, new content: restart so the pod picks up the freshly loaded image.
 [ "$EXISTED" = "1" ] && $K -n "$NS" rollout restart deploy/rag-chatbot
 

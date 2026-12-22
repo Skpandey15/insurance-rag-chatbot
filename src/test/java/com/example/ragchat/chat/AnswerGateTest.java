@@ -43,7 +43,7 @@ class AnswerGateTest {
     private static final AppProperties.Relevance RELEVANCE = new AppProperties.Relevance("", 2.0, 0.34, -8.0);
 
     private static AnswerGate gate(FakeScorer s) {
-        return new AnswerGate(new AppProperties(null, null, null, null, false, RETRIEVAL, RELEVANCE, null, null, null), s);
+        return new AnswerGate(new AppProperties(null, null, null, null, false, RETRIEVAL, RELEVANCE, null, null, null, null), s);
     }
 
     private static RetrievalResult result(double similarity) {

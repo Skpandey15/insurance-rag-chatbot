@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the namespace and, once, the Secret with random database and admin credentials. Neither is in git.
+# Creates the namespace and, once each, the Secrets with random credentials: database and admin, then monitoring. None is in git.
 #   ./scripts/ensure-secrets.sh k3d-<cluster>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,4 +13,10 @@ if ! $K -n "$NS" get secret rag-chatbot-secrets >/dev/null 2>&1; then
   $K -n "$NS" create secret generic rag-chatbot-secrets \
     --from-literal=db-password="$(openssl rand -hex 16)" \
     --from-literal=admin-token="$(openssl rand -hex 24)" >/dev/null
+fi
+if ! $K -n "$NS" get secret rag-chatbot-monitoring >/dev/null 2>&1; then
+  echo "    creating secret rag-chatbot-monitoring (the metrics token and the Grafana password; never printed)"
+  $K -n "$NS" create secret generic rag-chatbot-monitoring \
+    --from-literal=metrics-token="$(openssl rand -hex 24)" \
+    --from-literal=grafana-admin-password="$(openssl rand -hex 16)" >/dev/null
 fi

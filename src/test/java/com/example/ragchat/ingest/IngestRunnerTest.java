@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class IngestRunnerTest {
 
     private static AppProperties props(boolean ingestOnStartup) {
-        return new AppProperties(null, null, null, null, ingestOnStartup, null, null, null, null, null);
+        return new AppProperties(null, null, null, null, ingestOnStartup, null, null, null, null, null, null);
     }
 
     private static final IngestionService.IngestReport DONE = new IngestionService.IngestReport(9, 9, 0, 0, 40, List.of());

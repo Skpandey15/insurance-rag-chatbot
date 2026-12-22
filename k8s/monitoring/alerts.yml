@@ -1,0 +1,67 @@
+# Shown in Prometheus and on the Grafana dashboard. NOBODY IS NOTIFIED: there is no Alertmanager or contact point.
+# Tested with `promtool test rules` (eval/monitoring-2026-12-22/).
+groups:
+  - name: rag-chatbot
+    rules:
+      - alert: ChatbotDown
+        expr: absent(up{job="rag-chatbot"} == 1)
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "No copy of the chatbot can be scraped." }
+
+      - alert: ChatbotCopyMissing
+        expr: count(up{job="rag-chatbot"} == 1) < 2
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Only {{ $value }} of 2 copies is up." }
+
+      - alert: ChatbotServerErrors
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="rag-chatbot",uri=~"/v1/(chat|feedback).*",status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="rag-chatbot",uri=~"/v1/(chat|feedback).*"}[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "More than 5% of chat and feedback requests fail with a server error." }
+
+      # A streamed answer that breaks part-way is still HTTP 200, so the rule above cannot see it. The log can.
+      - alert: ChatbotLoggingErrors
+        expr: sum(increase(logback_events_total{job="rag-chatbot",level="error"}[10m])) > 5
+        labels: { severity: warning }
+        annotations: { summary: "More than 5 ERROR log lines in 10 minutes." }
+
+      - alert: ChatbotRefusingAsBusy
+        expr: |
+          sum(rate(rag_admission_shed_total{job="rag-chatbot"}[5m]))
+            / (sum(rate(rag_admission_shed_total{job="rag-chatbot"}[5m])) + sum(rate(rag_admission_admitted_total{job="rag-chatbot"}[5m]))) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "More than 5% of chats are turned away with 429 because the pods are busy." }
+
+      - alert: ChatbotSlowAnswers
+        expr: histogram_quantile(0.95, sum by (le) (rate(rag_chat_latency_seconds_bucket{job="rag-chatbot"}[5m]))) > 10
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "1 answer in 20 takes more than 10 seconds." }
+
+      - alert: ChatbotTurnsNotSaved
+        expr: sum(increase(rag_chat_turns_not_stored_total{job="rag-chatbot"}[10m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: "Answers were given that could not be saved, so there is no record to explain them." }
+
+      - alert: ChatbotWaitingForDatabase
+        expr: max(hikaricp_connections_pending{job="rag-chatbot"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Requests have been waiting for a database connection for 5 minutes." }
+
+      # The next two have data only in Claude mode.
+      - alert: ClaudeBreakerOpen
+        expr: max(rag_llm_breaker_open{job="rag-chatbot"}) == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Claude keeps failing; answers come from search mode." }
+
+      - alert: ClaudeTokenBudgetNearlySpent
+        expr: max(rag_llm_daily_tokens_used{job="rag-chatbot"} / (rag_llm_daily_tokens_limit{job="rag-chatbot"} > 0)) > 0.8
+        labels: { severity: warning }
+        annotations: { summary: "A pod has spent more than 80% of its daily token budget." }
