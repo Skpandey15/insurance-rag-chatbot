@@ -48,7 +48,8 @@ public class ChatController {
      */
     @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter chat(@RequestBody ChatRequest request,
-            @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner) {
+            @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner,
+            @RequestAttribute(name = ChatAdmissionInterceptor.PERMIT_ATTRIBUTE, required = false) ChatAdmission.Permit permit) {
         SseEmitter emitter = new SseEmitter(120_000L);
         long arrived = System.nanoTime();
         AtomicBoolean firstTokenSent = new AtomicBoolean();
@@ -59,7 +60,7 @@ public class ChatController {
                     if (firstTokenSent.compareAndSet(false, true)) {
                         metrics.firstToken(System.nanoTime() - arrived);   // "accepted by the servlet response", not "seen by the client"
                     }
-                });
+                }, release(permit));
                 send(emitter, "final", result);
                 emitter.complete();
             } catch (IllegalArgumentException e) {
@@ -96,13 +97,22 @@ public class ChatController {
     /** Same pipeline, one JSON response (handy for scripts and tests). A request past its deadline is answered 503. */
     @PostMapping(value = "/chat/sync", produces = MediaType.APPLICATION_JSON_VALUE)
     public ChatResult chatSync(@RequestBody ChatRequest request,
-            @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner) {
+            @RequestAttribute(name = AuthInterceptor.OWNER_ATTRIBUTE, required = false) String owner,
+            @RequestAttribute(name = ChatAdmissionInterceptor.PERMIT_ATTRIBUTE, required = false) ChatAdmission.Permit permit) {
         try {
-            return deadline.call(() -> chatService.chat(request, owner, token -> {}));
+            return deadline.call(() -> chatService.chat(request, owner, token -> {}, release(permit)));
         } catch (RequestDeadlineException e) {
             metrics.deadlineExceeded("sync");   // answered 503 by ApiExceptionHandler
             throw e;
         }
+    }
+
+    /**
+     * Gives the admission slot back early, when the request starts to wait for the model. Releasing twice is harmless,
+     * so the interceptor still releases it at the end as before.
+     */
+    private static Runnable release(ChatAdmission.Permit permit) {
+        return permit == null ? () -> { } : permit::release;
     }
 
     private static void send(SseEmitter emitter, String event, Object payload) {

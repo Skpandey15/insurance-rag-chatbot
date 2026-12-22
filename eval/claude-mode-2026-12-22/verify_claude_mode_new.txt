@@ -1,0 +1,15 @@
+{
+  "slow model, 12 callers at once": {
+    "refused with 429": 0,
+    "answered by the model": 4,
+    "answered in search mode": 8,
+    "other failures": 0,
+    "model calls": 4
+  },
+  "restart during a 36 s answer": {
+    "stream delivered the answer": true,
+    "request lasted (s)": 36.1,
+    "process exited after SIGTERM (s)": 33.5
+  }
+}
+ERROR log lines: 0

@@ -12,6 +12,7 @@ import com.anthropic.models.beta.messages.BetaStopReason;
 import com.anthropic.models.beta.messages.MessageCreateParams;
 import com.example.ragchat.config.AppProperties;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -69,13 +70,25 @@ public class ClaudeLlmClient implements LlmClient {
         builder.addUserMessage(request.userMessage());
 
         BetaMessageAccumulator accumulator = BetaMessageAccumulator.create();
+        AtomicLong inputTokens = new AtomicLong(-1);   // -1 until Claude says it has started
+        AtomicLong streamedChars = new AtomicLong();
         try (StreamResponse<BetaRawMessageStreamEvent> stream =
                 client.beta().messages().createStreaming(builder.build())) {
             stream.stream()
                     .peek(accumulator::accumulate)
+                    .peek(event -> event.messageStart()
+                            .ifPresent(start -> inputTokens.set(start.message().usage().inputTokens())))
                     .flatMap(event -> event.contentBlockDelta().stream())
                     .flatMap(delta -> delta.delta().text().stream())
-                    .forEach(text -> onToken.accept(text.text()));
+                    .forEach(text -> {
+                        streamedChars.addAndGet(text.text().length());
+                        onToken.accept(text.text());
+                    });
+        } catch (RuntimeException e) {
+            if (inputTokens.get() < 0) {
+                throw e;   // nothing was started, so nothing was spent
+            }
+            throw new InterruptedStreamException(e, inputTokens.get(), streamedChars.get() / 4);   // about 4 characters a token
         }
 
         BetaMessage message = accumulator.message();

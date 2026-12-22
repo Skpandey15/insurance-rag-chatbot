@@ -24,7 +24,7 @@ spec:
     metadata:
       labels: { app: rag-chatbot }
     spec:
-      terminationGracePeriodSeconds: 35      # the 5 s preStop pause below, plus the usual 30 s to finish what is in flight
+      terminationGracePeriodSeconds: 65      # the 5 s preStop pause below, then up to 50 s to finish what is in flight (application.yml)
       initContainers:
         - name: wait-for-postgres
           image: pgvector/pgvector:pg17

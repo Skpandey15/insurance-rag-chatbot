@@ -395,9 +395,18 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | A database statement runs longer than the limit, or waits for a lock someone else holds | 503 + `Retry-After: 5` | Postgres itself enforces `statement_timeout` (5 s) and `lock_timeout` (3 s), set for every pooled connection in `spring.datasource.hikari.data-source-properties.options` |
 | The database host goes silent (no error, no answer) | 503 once the driver gives up | `socketTimeout` (130 s, above the 120 s batch limit), `connectTimeout` (3 s): the backstop when the server cannot enforce anything |
 | A chat request is still running after its deadline (slow database, slow Claude call, anything without a limit of its own) | `POST /v1/chat/sync`: 503 + `Retry-After: 5`. `POST /v1/chat` (stream): an `error` event, because the status line is already 200 | `app.timeouts.request-deadline-seconds` (45; must exceed `app.llm.timeout-seconds`, 30; 0 = off) |
-| Claude returns an error or a rate limit, or takes longer than the timeout | A search-mode answer (`degraded: true`) after one attempt; it counts against the circuit breaker (3 in a row open it for 30 s). A streamed answer cut half way is followed by the passages | `app.llm.timeout-seconds` (30), `breaker-failure-threshold` (3), `breaker-open-seconds` (30) |
-| More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
+| Claude returns an error or a rate limit, or takes longer than the timeout | A search-mode answer (`degraded: true`) after one attempt; it counts against the circuit breaker (3 in a row open it for 30 s; after that ONE trial call is let through, everyone else stays in search mode until it reports). A streamed answer cut half way is followed by the passages, and the tokens it had used are counted (output estimated at 4 characters a token) | `app.llm.timeout-seconds` (30), `breaker-failure-threshold` (3), `breaker-open-seconds` (30) |
+| More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker. A request gives up its admission slot before it waits here | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
+| `context.state` or `context.product` is not a short plain word | 400 | letters only, 2 and 20 at most |
 | The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (100,000 input + output tokens per instance, about $0.75 a day at list prices; the Console's monthly spend limit is the real cap) |
+
+**Waiting for Claude is not CPU work (2026-12-22).** The admission slot exists to protect the CPU, but a request also held it while
+it waited for Claude, so a slow model made an idle pod refuse callers, and the search-mode fallback behind the Claude concurrency
+limit could never be reached. The slot is now given back just before that wait. On the real jar against a stand-in for Claude that
+takes 8 s, with 2 slots, 4 Claude calls and 12 callers at once (`eval/claude-mode-2026-12-22/`): **before, 10 refused with 429 and 2
+answered; after, none refused, 4 answered by the model and 8 in search mode.** The same run found that a restart cut off answers
+longer than 30 s. The app now gets 50 s to finish what is in flight and the pod 65 s: a 36 s streamed answer in progress at
+SIGTERM was lost before and delivered after. Not measured with the real Claude.
 
 **Overload and unstored turns (2026-12-22).** The first valid load test (step 12) showed that past about 100 concurrent callers the
 service failed with "Database unavailable" 503s after the CPU work was done (the 10-connection pool starved while requests queued
@@ -415,8 +424,7 @@ and 0.9 % at 128, but every answer at saturation has waited about a second and h
 that second. With 250 ms refusals start at about 30 callers and are 44 % at 64, where before everything was answered. **The owner
 chose 1000 ms (2026-12-22)**; `APP_LIMITS_CHATQUEUEWAITMILLIS=250` is the other. The 1000 ms numbers come from one supplementary run
 on a busier machine (levels 32 to 256), plus one 30-second level (256) on the final jar. Levels below 32 workers never reach the limit, so they were not repeated. Throughput did not change (the CPU is the limit). **Still weak:** the
-numbers come from a laptop, not the pod; in Claude mode the slot is held during the Claude call, so 8 is too low there (raise
-`max-concurrent-chats` first; unmeasured; this stays the blocker for switching Claude mode on); `Retry-After` is a fixed 1 s with no
+numbers come from a laptop, not the pod; in Claude mode the slot was held during the Claude call (fixed, see below); `Retry-After` is a fixed 1 s with no
 jitter; the 429 was checked on the app, not through the ingress, whose own limit (30 a minute per client) a real client meets first;
 the per-client rate limiter counted a streaming request twice (fixed 2026-12-22,
 `eval/stream-double-count-2026-12-22/`). A negative
@@ -752,7 +760,7 @@ established), and about the old value with 1000 ms. Both settings need the agree
     port-forward; the first run, with questions I did not keep, refused 50.5 % at 127 answers a second, the saved script `burst.py` with its
     four questions refused 0.2 % at 267 a second, and in both runs the server's counters equal what the callers counted. **The refused share
     is not a constant of the gate:** it depends on how long an answer takes against the 1 s wait); **not measured:** the pod's own CPU (not sampled),
-    Claude mode (the slot is held during the Claude call, so 8 is probably too low there), autoscaling, an open-loop arrival
+    Claude mode under real load (the slot is now given back while waiting for Claude, checked against a stand-in only), autoscaling, an open-loop arrival
     process, clients that honour `Retry-After`, two pods against Postgres, indexing or the purge during a load. To repeat the cluster burst:
     `python3 -I eval/redeploy-overload-2026-12-21/burst.py 256 20` (starts and stops its own port-forward to one pod of `k3d-platform`). To repeat
     the laptop run: `LOADTEST_K3D_CONTEXT=k3d-platform` plus a port-forward to `postgres-0` on 5433 (see the notes), or the `rag-pg` container, then

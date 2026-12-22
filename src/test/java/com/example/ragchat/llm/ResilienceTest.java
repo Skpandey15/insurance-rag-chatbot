@@ -47,6 +47,68 @@ class ResilienceTest {
         assertThat(breaker.allowRequest()).isTrue();
     }
 
+    @Test
+    void whenHalfOpenOnlyOneTrialIsOutAtATime() {
+        MutableClock clock = new MutableClock();
+        CircuitBreaker breaker = new CircuitBreaker(1, Duration.ofSeconds(30), clock);
+        breaker.recordFailure();
+        clock.advance(Duration.ofSeconds(31));
+
+        assertThat(breaker.allowRequest()).isTrue();    // the trial
+        assertThat(breaker.allowRequest()).as("everyone else waits for its result").isFalse();
+        breaker.recordAbandoned();                       // we cancelled it ourselves: it says nothing about the model
+        assertThat(breaker.allowRequest()).isTrue();
+        assertThat(breaker.allowRequest()).isFalse();
+        clock.advance(Duration.ofSeconds(31));
+        assertThat(breaker.allowRequest()).as("a trial that never reports lapses").isTrue();
+        breaker.recordSuccess();
+        assertThat(breaker.allowRequest()).isTrue();
+        assertThat(breaker.allowRequest()).as("closed again: no limit on callers").isTrue();
+    }
+
+    @Test
+    void theHookRunsBeforeTheModelIsCalledAndNotWhenSearchModeAnswersInstead() {
+        StringBuilder order = new StringBuilder();
+        LlmClient failing = new LlmClient() {
+            public LlmResult generate(LlmRequest r, java.util.function.Consumer<String> t) {
+                order.append("call ");
+                throw new IllegalStateException("boom");
+            }
+            public String name() { return "failing"; }
+        };
+        ResilientLlmClient client = new ResilientLlmClient(failing, new ExtractiveLlmClient(),
+                new CircuitBreaker(1, Duration.ofSeconds(30), new MutableClock()));
+        LlmRequest request = new LlmRequest("sys", List.of(), "q", List.of(), () -> order.append("release "));
+
+        client.generate(request, t -> {});   // calls, fails, opens the breaker
+        client.generate(request, t -> {});   // open: no call, so nothing to wait for
+
+        assertThat(order).hasToString("release call ");
+    }
+
+    @Test
+    void aCancelledTrialDoesNotLeaveTheBreakerStuck() {
+        MutableClock clock = new MutableClock();
+        CircuitBreaker breaker = new CircuitBreaker(1, Duration.ofSeconds(30), clock);
+        breaker.recordFailure();
+        clock.advance(Duration.ofSeconds(31));
+        LlmClient interrupted = new LlmClient() {
+            public LlmResult generate(LlmRequest r, java.util.function.Consumer<String> t) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("socket closed");
+            }
+            public String name() { return "interrupted"; }
+        };
+        ResilientLlmClient client = new ResilientLlmClient(interrupted, new ExtractiveLlmClient(), breaker);
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> client.generate(request(), t -> {}))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(breaker.allowRequest()).as("the next caller may try at once").isTrue();
+    }
+
     private static LlmRequest request() {
         RetrievedChunk c = new RetrievedChunk(1, "doc", "Title", "Auto > Collision", "Collision pays for crashes.", "auto", "CA", 0.8, 0);
         return new LlmRequest("sys", List.of(), "q", List.of(c));

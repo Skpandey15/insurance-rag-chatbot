@@ -62,6 +62,8 @@ public class ServiceMetrics implements SmartInitializingSingleton {
         if (llm instanceof ResilientLlmClient resilient) {
             Gauge.builder("rag.llm.breaker.open", resilient, r -> r.breakerOpen() ? 1 : 0)
                     .description("1 while the Claude circuit breaker is open (answers come from search mode)").register(registry);
+            Gauge.builder("rag.llm.calls.in_flight", resilient, ResilientLlmClient::callsInFlight)
+                    .description("Claude calls in progress on this pod; these no longer hold an admission slot").register(registry);
             Gauge.builder("rag.llm.daily_tokens.used", resilient, ResilientLlmClient::tokensUsedToday)
                     .description("Tokens spent today (UTC) against the daily budget; 0 when there is no budget").register(registry);
             Gauge.builder("rag.llm.daily_tokens.limit", resilient, ResilientLlmClient::tokenBudget)
