@@ -1,0 +1,13 @@
+PASS B1 metrics are served with the admin token  [status=200, 85 metric names]
+PASS B2 the app's own meters and the HTTP latency histogram are there  [rag_admission_admitted_total, rag_admission_in_flight, rag_admission_limit, rag_admission_shed_total, rag_admission_waiting, rag_chat_answers_total]
+PASS B3 no name-redaction meters exist (switch off)
+PASS B4 metrics without the token are refused  [status=401]
+PASS B5 no actuator page is served  [status=404]
+PASS B6 /v1/admin/metrics is not reachable through the ingress  [status=404]
+PASS B6 /actuator is not reachable through the ingress  [status=404]
+PASS B6 /actuator/prometheus is not reachable through the ingress  [status=404]
+PASS B7 migration history is still exactly baseline 0 and V1 after a third pod started  [0:BASELINE:true,1:SQL:true]
+PASS B8 no container restarted (app pods and postgres)  [app=0 0 postgres=0]
+PASS B9 no ERROR line in the running pods' logs  [0 lines]
+
+11/11 checks passed
