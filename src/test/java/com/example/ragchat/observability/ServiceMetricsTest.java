@@ -34,7 +34,7 @@ class ServiceMetricsTest {
     }
 
     private static ChatAdmission admission(int limit, long waitMillis) {
-        return new ChatAdmission(new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, limit, (int) waitMillis, 1));
+        return new ChatAdmission(new LimitsProperties(30, 10, false, true, 100, 8, 1500, 0, limit, (int) waitMillis, 1, 65536));
     }
 
     private double gauge(String name) {

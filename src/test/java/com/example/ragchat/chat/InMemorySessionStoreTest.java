@@ -12,7 +12,7 @@ class InMemorySessionStoreTest {
     private static InMemorySessionStore store(int ttlMinutes, int maxSessions) {
         AppProperties props = new AppProperties(
                 null, null, null, null, false, null, null, null, new AppProperties.Chat(6, ttlMinutes, 1000), null);
-        return new InMemorySessionStore(props, new LimitsProperties(30, 10, false, true, maxSessions, 8, 1500, 0, 8, 250, 1));
+        return new InMemorySessionStore(props, new LimitsProperties(30, 10, false, true, maxSessions, 8, 1500, 0, 8, 250, 1, 65536));
     }
 
     @Test

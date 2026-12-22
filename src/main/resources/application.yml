@@ -98,6 +98,7 @@ app:
     # about 127 answers a second, so 1000 ms absorbs a burst of about 120 extra simultaneous requests. Longer means fewer 429s
     # and slower answers; it must stay below the Hikari connection-timeout and the request deadline (AdmissionConfigTest).
     chat-queue-wait-millis: 1000
+    max-request-bytes: 65536      # a larger request body is refused with 413 before it is parsed (RequestSizeLimitFilter). 0 = off
     chat-retry-after-seconds: 1   # whole seconds, at least 1; the Retry-After value of that 429
 
   timeouts:                 # see TimeoutProperties

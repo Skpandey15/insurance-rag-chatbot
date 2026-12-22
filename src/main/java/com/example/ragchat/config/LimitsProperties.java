@@ -25,6 +25,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param chatQueueWaitMillis    how long a chat request waits for a free slot before it is refused with 429 (default 1000, chosen by
  *                               the owner after the 250 ms / 1000 ms comparison in eval/load-test-2026-12-22/NOTES.md)
  * @param chatRetryAfterSeconds  the {@code Retry-After} value (whole seconds, at least 1) sent with that 429
+ * @param maxRequestBytes        a request body larger than this is refused with HTTP 413 before it is parsed (see
+ *                               RequestSizeLimitFilter). The longest question used is 1,000 characters and the longest comment
+ *                               5,000, so 64 KiB leaves ample room. 0 = no limit; a negative number is refused at startup
  */
 @ConfigurationProperties(prefix = "app.limits")
 public record LimitsProperties(
@@ -38,7 +41,8 @@ public record LimitsProperties(
         @DefaultValue("2000000") long dailyTokenBudget,
         @DefaultValue("8") int maxConcurrentChats,
         @DefaultValue("1000") int chatQueueWaitMillis,
-        @DefaultValue("1") int chatRetryAfterSeconds) {
+        @DefaultValue("1") int chatRetryAfterSeconds,
+        @DefaultValue("65536") int maxRequestBytes) {
 
     /** Fails the start (the binder reports it under {@code app.limits}) instead of letting a typo turn the admission limit off. */
     public LimitsProperties {
@@ -46,6 +50,10 @@ public record LimitsProperties(
             throw new IllegalArgumentException("app.limits.max-concurrent-chats is " + maxConcurrentChats
                     + ": use 0 to switch the chat admission limit off, or a positive number of chat requests answered at once."
                     + " A negative number is refused rather than read as 'off', so a mistake cannot remove the protection silently.");
+        }
+        if (maxRequestBytes < 0) {
+            throw new IllegalArgumentException("app.limits.max-request-bytes is " + maxRequestBytes
+                    + ": use 0 to switch the request size limit off, or a positive number of bytes.");
         }
     }
 }
