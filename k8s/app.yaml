@@ -38,6 +38,31 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
+        # Migrates the schema as the database's owner and (re)grants the app's own user, then exits. Only this container ever has
+        # the owner's password.
+        - name: migrate
+          image: rag-chatbot:local
+          imagePullPolicy: IfNotPresent
+          command: ["java", "-Dloader.main=com.example.ragchat.ops.MigrateDatabase", "-cp", "app.jar",
+                    "org.springframework.boot.loader.launch.PropertiesLauncher"]
+          env:
+            - { name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/ragchat" }
+            - { name: SPRING_DATASOURCE_USERNAME, value: rag }
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-password } }
+            - name: APP_DB_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-app-password } }
+            - { name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE, value: "3" }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
       containers:
         - name: app
           image: rag-chatbot:local
@@ -50,9 +75,10 @@ spec:
               sleep: { seconds: 5 }          # built into Kubernetes 1.30+, needs no shell in the image
           env:
             - { name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/ragchat" }
-            - { name: SPRING_DATASOURCE_USERNAME, value: rag }
+            - { name: SPRING_DATASOURCE_USERNAME, value: rag_app }    # reads and writes rows; no schema changes
             - name: SPRING_DATASOURCE_PASSWORD
-              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-password } }
+              valueFrom: { secretKeyRef: { name: rag-chatbot-secrets, key: db-app-password } }
+            - { name: SPRING_FLYWAY_ENABLED, value: "false" }         # the migrate container above has done it
             - { name: APP_SESSION_STORE, value: postgres }
             # Behind our own Traefik ingress the pod only ever sees the proxy's address; read the client from the
             # last X-Forwarded-For value (the one Traefik appended) so the rate limit counts real clients.
