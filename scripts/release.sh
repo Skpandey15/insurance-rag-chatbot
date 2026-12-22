@@ -23,9 +23,9 @@ for attempt in 1 2 3 4 5; do
   cd "$REPO_DIR"
   git worktree remove --force "$TMP/wt" >/dev/null 2>&1 || true
   # ls-remote: 0 = the branch exists, 2 = it does not yet, anything else is an error and must not look like "no branch".
-  rc=0; git ls-remote --exit-code --heads "$REMOTE" "$BRANCH" >/dev/null || rc=$?
+  rc=0; git ls-remote --exit-code "$REMOTE" "refs/heads/$BRANCH" >/dev/null || rc=$?
   case "$rc" in
-    0) git fetch -q "$REMOTE" "$BRANCH"
+    0) git fetch -q "$REMOTE" "refs/heads/$BRANCH"
        git worktree add -q --detach "$TMP/wt" FETCH_HEAD ;;
     2) git worktree add -q --detach "$TMP/wt" "$SHA"
        git -C "$TMP/wt" checkout -q --orphan "release-$$-$attempt"

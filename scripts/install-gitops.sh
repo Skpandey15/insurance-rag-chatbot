@@ -16,7 +16,7 @@ K="kubectl --context $CTX"
 ARGOCD_VERSION=v3.6.7
 ARGOCD_SHA256=d66136c93d0bb5af563e5dc784dfdf1276e13a2e2dbcd559454c84ebebcfbb04
 
-git ls-remote --exit-code --heads https://github.com/Skpandey15/insurance-rag-chatbot.git deploy >/dev/null \
+git ls-remote --exit-code https://github.com/Skpandey15/insurance-rag-chatbot.git refs/heads/deploy >/dev/null \
   || { echo "There is no deploy branch yet: CI creates it on the first merge to main." >&2; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
