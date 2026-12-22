@@ -1,0 +1,11 @@
+# What Argo CD deploys. scripts/release.sh copies this folder to the `deploy` branch and appends the released image (by digest).
+# namespace.yaml is left out on purpose: scripts/install-gitops.sh applies it, so Argo CD needs no cluster-wide write permission
+# and removing the Argo application can never delete the namespace with its Secret and database volume.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - postgres.yaml
+  - app.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+  - ingress.yaml

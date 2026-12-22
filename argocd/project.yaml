@@ -1,0 +1,23 @@
+# What the chatbot's Argo CD application may do: read this one repository and write these kinds into one namespace.
+# No cluster-wide objects, no RBAC, no Secrets. A new kind of manifest in k8s/ must be added here (re-run scripts/install-gitops.sh).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: rag-chatbot
+  namespace: argocd
+spec:
+  description: Insurance RAG chatbot, one repository into one namespace
+  sourceRepos:
+    - https://github.com/Skpandey15/insurance-rag-chatbot.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: rag-chatbot
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: "", kind: Service }
+    - { group: apps, kind: Deployment }
+    - { group: apps, kind: StatefulSet }
+    - { group: policy, kind: PodDisruptionBudget }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: networking.k8s.io, kind: Ingress }
+    - { group: traefik.io, kind: Middleware }

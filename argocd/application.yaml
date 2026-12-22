@@ -1,0 +1,24 @@
+# Argo CD keeps the cluster equal to the `deploy` branch, which CI writes after every merge to main (scripts/release.sh).
+# It polls (every 2 to 3 minutes by default): the cluster is not reachable from GitHub, so there is no webhook.
+# selfHeal: a manual `kubectl edit/apply` of these objects is undone. No finalizer: deleting this application leaves them running.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rag-chatbot
+  namespace: argocd
+spec:
+  project: rag-chatbot
+  source:
+    repoURL: https://github.com/Skpandey15/insurance-rag-chatbot.git
+    targetRevision: deploy
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: rag-chatbot
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
