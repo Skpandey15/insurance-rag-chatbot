@@ -235,11 +235,11 @@ documentation says new packages start private; check its visibility if you set t
 
 ## Monitoring (Prometheus and Grafana)
 
-`k8s/monitoring/` is deployed with the app. **It shows problems; it does not tell anyone about them.** There is no Alertmanager or
-contact point, so a firing alert is only visible if somebody looks.
+`k8s/monitoring/` is deployed with the app. Grafana **emails firing alerts** once a mailbox has been set up (below); until then they
+are only visible to somebody who looks.
 
 ```
-chatbot pods /v1/admin/metrics  <--scrape every 15 s--  Prometheus (15 days, 2 Gi volume)  <--query--  Grafana
+chatbot pods /v1/admin/metrics  <--scrape every 15 s--  Prometheus (15 days, 2 Gi volume)  <--query--  Grafana  --SMTP-->  mail
 ```
 
 **Open Grafana:** `http://grafana.demo.localhost:18081`, user `admin`. The password was generated on your cluster:
@@ -255,6 +255,19 @@ connections, heap, CPU, tokens and ratings. It comes from `k8s/monitoring/chatbo
 more than 5% of chats refused as busy, slow answers, a turn not saved, waiting for a database connection, and two for Claude mode
 (circuit breaker open, token budget nearly spent). The thresholds are first guesses, not service objectives.
 
+**Alert mail.** Run this once, with the address that should receive the alerts. It asks for the sending account's password (for
+Gmail an [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification) without showing it, puts both
+in the Secret `rag-chatbot-alert-email`, and restarts Grafana. Neither is in git.
+
+```bash
+./scripts/set-alert-email.sh k3d-platform you@example.com
+```
+
+One Grafana rule (`k8s/monitoring/alerting.yaml`) reads Prometheus's list of firing alerts, so the rules stay in `alerts.yml`. A mail
+is sent within about a minute of an alert starting to fire, again every 4 hours while it lasts, and when it ends; if Prometheus cannot be
+asked, the mail says `DatasourceError`. **Nothing is sent when Grafana, the cluster or this computer is down**, and nothing watches
+for that.
+
 How access is limited:
 - Prometheus holds a **metrics token** that reads `/v1/admin/metrics` and nothing else, never the admin token.
 - Prometheus has no sign-in, so a NetworkPolicy lets only Grafana call it. Its own screen needs a port-forward:
@@ -269,7 +282,7 @@ On a cluster that already runs Argo CD, adding this needs two manual steps first
 kubectl --context k3d-platform apply -f argocd/project.yaml
 ```
 
-Not covered: notifications, log collection, tracing, Postgres and Traefik metrics, and monitoring of the monitoring itself.
+Not covered: paging or an on-call rota, log collection, tracing, Postgres and Traefik metrics, and monitoring of the monitoring itself.
 
 ## Following one request (logs)
 
@@ -376,7 +389,7 @@ Settings are under `app.limits` in `application.yml` (override with `APP_LIMITS_
 | The database host goes silent (no error, no answer) | 503 once the driver gives up | `socketTimeout` (130 s, above the 120 s batch limit), `connectTimeout` (3 s): the backstop when the server cannot enforce anything |
 | A chat request is still running after its deadline (slow database, slow Claude call, anything without a limit of its own) | `POST /v1/chat/sync`: 503 + `Retry-After: 5`. `POST /v1/chat` (stream): an `error` event, because the status line is already 200 | `app.timeouts.request-deadline-seconds` (45; must exceed `app.llm.timeout-seconds`, 30; 0 = off) |
 | More Claude calls at once than slots | A search-mode answer (`degraded: true`), not an error; it does not count against the circuit breaker | `max-concurrent-llm-calls` (8), `llm-queue-wait-millis` (1500) |
-| The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (2,000,000 input + output tokens per instance) |
+| The day's token budget is spent | Search-mode answers until the next UTC day | `daily-token-budget` (100,000 input + output tokens per instance, about $0.75 a day at list prices; the Console's monthly spend limit is the real cap) |
 
 **Overload and unstored turns (2026-12-22).** The first valid load test (step 12) showed that past about 100 concurrent callers the
 service failed with "Database unavailable" 503s after the CPU work was done (the 10-connection pool starved while requests queued
@@ -440,13 +453,13 @@ statement timeout (`eval/hardening-2026-12-21/`).
 
 | Data | Where | Kept |
 |---|---|---|
-| Questions and answers, **after PII redaction**, with the chunks used, tokens and latency (`messages`, `conversations`) | Postgres | `app.retention.message-days` (default **90**), then deleted |
+| Questions and answers, **after PII redaction**, with the chunks used, tokens and latency (`messages`, `conversations`) | Postgres | `app.retention.message-days` (default **2**), then deleted |
 | Thumbs up/down and the optional comment (`feedback`) | Postgres | Same as the message it belongs to. The comment is redacted like any other message (before 2026-12-20 it was stored as typed) |
 | Live conversation state (`sessions`) | Postgres | Idle sessions are deleted after 30 minutes |
 
 The purge runs hourly on every replica; a Postgres lock lets only one run at a time. It deletes in batches of 5,000, so it never
-holds a long lock, and uses the database clock so replicas agree. `app.retention.message-days: 0` keeps everything. The 90 days is
-a **placeholder**: the real period is a decision for the insurer's legal and compliance people. Redaction catches SSNs, card
+holds a long lock, and uses the database clock so replicas agree. `app.retention.message-days: 0` keeps everything. The 2 days is
+the project owner's choice (2026-12-22): for a real insurer the period is a decision for legal and compliance people. Redaction catches SSNs, card
 numbers, emails, phone numbers, policy/claim numbers, dates of birth (only after a birth word such as "born" or "DOB") and
 US-style street addresses and PO boxes, by pattern. People's names are caught only when `app.redaction.names.enabled=true`: a small model
 (`Xenova/bert-base-NER`, 109 MB, fetched by `scripts/fetch-ner-model.sh`) replaces them by `[NAME]`. **That switch is off by default and off in the
@@ -681,7 +694,7 @@ with no status line is still open.
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
     **Since (2026-12-22):** Prometheus, a Grafana dashboard and ten alerts run in the cluster, scraping with a read-only token (see
-    [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, notifications, a dashboard watched during a load test,
+    [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, a dashboard watched during a load test,
     and a drill of every alert (two were fired for real, all ten in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
@@ -738,13 +751,13 @@ established), and about the old value with 1000 ms. Both settings need the agree
 13. **Data retention and privacy.** Redacted questions and answers are stored in `messages`, and the PII redaction has only been
     tested on synthetic examples. Define retention, who may read the log and how a deletion request is handled, and measure
     redaction recall on real, consented data.
-   **Status:** Partly. Done: a purge job with a configurable period (default 90 days, a placeholder), an operator endpoint that
+   **Status:** Partly. Done: a purge job with a configurable period (default 2 days, the owner's choice), an operator endpoint that
    erases one conversation, and a fix for a privacy bug found while doing this: feedback comments were stored **unredacted**
    (now redacted before they are stored and cut to length; a test with the old behaviour put back fails). Checked on a real
    Postgres (`eval/hardening-2026-12-20/verify_retention.py`, 18 checks), on a copy of the populated development database, and in
    the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
    job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
-   the real retention period (legal's decision); who may read the log (today: anyone with database access; there is no
+   a legal sign-off of the retention period; who may read the log (today: anyone with database access; there is no
    read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are redacted only with a switch that is off in the cluster (dates of birth after a birth word, and US street addresses, are always; by pattern, not measured on real data); backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on
    real data.
 

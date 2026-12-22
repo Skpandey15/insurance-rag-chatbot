@@ -38,7 +38,7 @@ public record LimitsProperties(
         @DefaultValue("10000") int maxSessions,
         @DefaultValue("8") int maxConcurrentLlmCalls,
         @DefaultValue("1500") int llmQueueWaitMillis,
-        @DefaultValue("2000000") long dailyTokenBudget,
+        @DefaultValue("100000") long dailyTokenBudget,
         @DefaultValue("8") int maxConcurrentChats,
         @DefaultValue("1000") int chatQueueWaitMillis,
         @DefaultValue("1") int chatRetryAfterSeconds,

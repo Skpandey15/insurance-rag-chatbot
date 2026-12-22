@@ -1,4 +1,4 @@
-# Shown in Prometheus and on the Grafana dashboard. NOBODY IS NOTIFIED: there is no Alertmanager or contact point.
+# Shown in Prometheus and on the Grafana dashboard, and mailed by Grafana (alerting.yaml) once scripts/set-alert-email.sh has run.
 # Tested with `promtool test rules` (eval/monitoring-2026-12-22/).
 groups:
   - name: rag-chatbot
