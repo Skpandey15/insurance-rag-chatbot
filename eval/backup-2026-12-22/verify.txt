@@ -1,0 +1,49 @@
+{
+  "live rows (documents, chunks, messages)": [
+    9,
+    70,
+    2
+  ],
+  "backup job": {
+    "succeeded": true,
+    "log": [
+      "NOTICE:  database \"restore_check\" does not exist, skipping",
+      "documents: live 9, restored 9",
+      "chunks: live 70, restored 70",
+      "flyway_schema_history: live 3, restored 3",
+      "verified backup ragchat-20261222T171259Z.dump, 160K; kept: 1"
+    ]
+  },
+  "time of the last backup is recorded": "2026-12-22T17:12:59Z",
+  "restore script": {
+    "exit": 0,
+    "says": [
+      "restored ragchat-20261222T171259Z.dump into ragchat_restored: 9 documents, 70 chunks"
+    ],
+    "rows in the restored copy (documents, chunks, messages)": [
+      9,
+      70,
+      0
+    ]
+  },
+  "restoring again over that copy": {
+    "exit": 1,
+    "says": [
+      "ragchat_restored already exists: look at it, then drop it yourself"
+    ]
+  },
+  "backup job that would include messages": {
+    "succeeded": false,
+    "log ends": [
+      "    ADD CONSTRAINT messages_conv_id_fkey FOREIGN KEY (conv_id) REFERENCES public.conversations(conv_id);"
+    ],
+    "heartbeat unchanged": true
+  },
+  "backup job that would include all personal tables": {
+    "succeeded": false,
+    "log ends": [
+      "personal data is in the backup"
+    ],
+    "heartbeat unchanged": true
+  }
+}
