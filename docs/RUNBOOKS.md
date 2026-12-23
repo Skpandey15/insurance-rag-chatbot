@@ -35,6 +35,19 @@ Every pod follows within 5 s; it survives restarts; no deploy is involved. An al
 4. A right document but a wrong choice of passage or a wrong refusal: add the question to the golden set, then fix.
 5. Ask the same question, then switch back to `normal`.
 
+## Thumbs-down answers are waiting (`ChatbotReviewsWaiting`)
+
+Do this daily: the chat log, and the queue with it, is deleted after 2 days.
+
+```bash
+./scripts/admin.sh <ctx> GET /v1/admin/reviews
+./scripts/admin.sh <ctx> PUT /v1/admin/reviews/<messageId> '{"outcome":"wrong_answer","expected":"home-ca","note":"why"}'
+```
+
+Outcomes: `wrong_answer`, `wrong_refusal`, `document_gap` (we have no document for it), `not_a_problem`. `expected` is optional:
+a document id, or `HANDOFF`, `QUOTE`, `INJECTION`, `NO_ANSWER`. With it the reply holds a `goldenLine`. Add that line to
+`eval/golden.tsv` in a pull request, together with the fix; if the fix comes later, end the line with a tab and `KNOWN_GAP`.
+
 ## A document update was refused (`ChatbotDocumentUpdateRejected`)
 
 Customers are being answered from the **previous** documents; the change is not live. The rest of the release is.

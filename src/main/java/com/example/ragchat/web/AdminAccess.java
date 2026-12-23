@@ -24,6 +24,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class AdminAccess implements WebMvcConfigurer, HandlerInterceptor {
 
+    /** Request attribute: who is acting on an admin endpoint, for records of what was done. */
+    public static final String ACTOR = "admin.actor";
+
     private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "::1", "0:0:0:0:0:0:0:1");
 
     private final String token;
@@ -41,7 +44,11 @@ public class AdminAccess implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) throws Exception {
-        if (permits(req.getHeader("X-Admin-Token"), req.getRemoteAddr()) || isScrape(req, handler)) {
+        if (permits(req.getHeader("X-Admin-Token"), req.getRemoteAddr())) {
+            req.setAttribute(ACTOR, token.isEmpty() ? "local" : "shared-token");
+            return true;
+        }
+        if (isScrape(req, handler)) {
             return true;
         }
         res.setStatus(token.isEmpty() ? HttpServletResponse.SC_FORBIDDEN : HttpServletResponse.SC_UNAUTHORIZED);
