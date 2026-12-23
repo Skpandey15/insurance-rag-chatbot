@@ -639,9 +639,16 @@ concept (phrases, TAB, document words). Matching document words are added to the
 `LexiconConsistencyTest`: every target word must appear in the documents, and questions about things we do not insure
 (pets, motorcycles, boats, ...) must trigger no translation, so those still end in "I don't have that".
 
-Run the unit tests with `./mvnw test` (301 tests: chunking, rank fusion, PII redaction, intent rules, circuit breaker,
-fallback, term coverage, query expansion, thesaurus consistency, admin access, answer gate, cross-encoder, follow-up rules,
-rate limiting, session limits, Claude concurrency and token budget, error mapping, feedback redaction, retention, pinned subject, JWT verification, conversation ownership, readiness).
+Run the tests with `./mvnw test`: chunking, rank fusion, PII redaction, intent rules, circuit breaker, fallback, the answer gate,
+follow-up rules, limits, error mapping, retention, sign-in and more.
+
+**Tests against a real database** (the `*DatabaseTest` classes: the SQL, migrations, locks, timeouts and the service's restricted
+database user) need a Postgres with pgvector whose user may create databases. Each class makes a database of its own and drops
+it. Without one they are skipped on your machine; in CI, where the job starts a database, a missing setting fails the build.
+
+```bash
+TEST_DB_URL=jdbc:postgresql://localhost:5433/ragchat TEST_DB_USER=rag TEST_DB_PASSWORD=rag ./mvnw test
+```
 
 ## Where each design-doc section lives
 
