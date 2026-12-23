@@ -1,6 +1,7 @@
 package com.example.ragchat.observability;
 
 import com.example.ragchat.chat.ChatService;
+import com.example.ragchat.ingest.IndexStatus;
 import com.example.ragchat.llm.LlmClient;
 import com.example.ragchat.llm.ResilientLlmClient;
 import com.example.ragchat.ops.ServiceModeSwitch;
@@ -28,8 +29,12 @@ public class ServiceMetrics implements SmartInitializingSingleton {
     private final LlmClient llm;
     private final ServiceModeSwitch serviceMode;
 
+    private final IndexStatus index;
+
     public ServiceMetrics(
-            MeterRegistry registry, ChatAdmission admission, ChatService chat, LlmClient llm, ServiceModeSwitch serviceMode) {
+            MeterRegistry registry, ChatAdmission admission, ChatService chat, LlmClient llm, ServiceModeSwitch serviceMode,
+            IndexStatus index) {
+        this.index = index;
         this.serviceMode = serviceMode;
         this.registry = registry;
         this.admission = admission;
@@ -63,6 +68,8 @@ public class ServiceMetrics implements SmartInitializingSingleton {
                 .description("Chat requests refused with 429 because the pod was busy").register(registry);
         FunctionCounter.builder("rag.chat.turns_not_stored", chat, c -> (double) c.turnsNotStored())
                 .description("Answers given whose turn could not be saved").register(registry);
+        Gauge.builder("rag.index.rejected", index, i -> i.rejection() == null ? 0 : 1)
+                .description("1 while the last document update was refused and the previous documents are being served").register(registry);
         Gauge.builder("rag.service.mode", serviceMode, s -> s.current().ordinal())
                 .description("The kill switch: 0 normal, 1 search only, 2 hand-off only").register(registry);
         if (llm instanceof ResilientLlmClient resilient) {

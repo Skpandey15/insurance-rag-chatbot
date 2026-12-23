@@ -5,6 +5,7 @@ import com.example.ragchat.ingest.ParsedDocument;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +34,10 @@ public class ChunkRepository {
         return jdbc.queryForList("SELECT content_hash FROM documents WHERE doc_id = ? AND status = 'ACTIVE'", String.class, docId)
                 .stream()
                 .findFirst();
+    }
+
+    public Set<String> activeDocIds() {
+        return new HashSet<>(jdbc.queryForList("SELECT doc_id FROM documents WHERE status = 'ACTIVE'", String.class));
     }
 
     /** Replaces one document and all its chunks atomically: readers never see a half-updated document. */
