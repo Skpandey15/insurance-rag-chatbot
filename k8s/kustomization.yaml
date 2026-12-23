@@ -6,7 +6,6 @@ kind: Kustomization
 resources:
   - postgres.yaml
   - app.yaml
-  - backup.yaml
   - pdb.yaml
   - networkpolicy.yaml
   - ingress.yaml
@@ -16,10 +15,10 @@ resources:
 images:
   - name: rag-chatbot
     newName: ghcr.io/skpandey15/insurance-rag-chatbot
-    digest: sha256:02e6ad8fcdac95b5c6e583125ff4a7f83da56b4169034e24ed637d6ee7f0a70a
+    digest: sha256:0e6567dfdf7ca7614613f41873e9353e6782ae9041ea5990d2a525fb92c4cc9c
 patches:
   - target: { kind: Deployment, name: rag-chatbot }
     patch: |-
       - op: add
         path: /spec/template/metadata/annotations
-        value: { release/commit: "2368fc9b8688391572cd7d1b2c81a388ce8420ca" }
+        value: { release/commit: "051fa7387dc1653ee5e13bc308101c880452bb9d" }
