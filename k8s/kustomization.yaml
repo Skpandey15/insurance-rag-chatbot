@@ -6,7 +6,6 @@ kind: Kustomization
 resources:
   - postgres.yaml
   - app.yaml
-  - backup.yaml
   - pdb.yaml
   - networkpolicy.yaml
   - ingress.yaml

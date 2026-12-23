@@ -56,7 +56,7 @@ spec:
       ports:
         - { protocol: TCP, port: 443 }
 ---
-# The cluster is shared with other namespaces, so only the app and the backup job may talk to the database.
+# The cluster is shared with other namespaces, so only the app may talk to the database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -70,23 +70,5 @@ spec:
     - from:
         - podSelector:
             matchLabels: { app: rag-chatbot }
-        - podSelector:
-            matchLabels: { app: postgres-backup }
-      ports:
-        - { protocol: TCP, port: 5432 }
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: backup
-  namespace: rag-chatbot
-spec:
-  podSelector:
-    matchLabels: { app: postgres-backup }
-  policyTypes: [Ingress, Egress]
-  egress:
-    - to:
-        - podSelector:
-            matchLabels: { app: postgres }
       ports:
         - { protocol: TCP, port: 5432 }
