@@ -45,7 +45,7 @@ bill is the problem, switch to `search_only`. The hard limit on money is the spe
 
 1. First look, above. `GET /readyz` through `admin.sh` says whether the database is the problem.
 2. Did it start right after a merge? Roll back (README, "Roll back"). The previous release runs on the newer database
-   (migrations only add; checked in `eval/backup-2026-12-22/`). Going back past release #44 needs the namespace standard
+   (migrations only add; checked on 2026-12-22). Going back past release #44 needs the namespace standard
    lowered first, or the database will not start (same README section).
 3. Otherwise the pods restart themselves on a failed liveness probe; read the log of the previous one with `logs <pod> --previous`.
 
@@ -56,31 +56,24 @@ CPU, or Claude. Do not raise `max-concurrent-chats` without raising the database
 
 ## The database is damaged or a migration went wrong
 
-```bash
-./scripts/admin.sh <ctx> PUT /v1/admin/mode '{"mode":"handoff_only"}'
-./scripts/restore-backup.sh <ctx>                # newest backup, into ragchat_restored; the live one is untouched
-# look at what it restored, then:
-./scripts/switch-to-restored.sh <ctx>            # keeps the old database under another name
-kubectl --context <ctx> -n rag-chatbot rollout restart deploy/rag-chatbot    # re-runs migrate (grants) and indexing
-./scripts/admin.sh <ctx> PUT /v1/admin/mode '{"mode":"normal"}'
-```
-
-The restored database has the mode that was in force when it was backed up, so set the mode again after switching. Chat history
-is not in backups. If the machine or its disk is lost, so are the backups: the database is then rebuilt empty and the documents
-are indexed again from the image.
-
-## No verified backup (`ChatbotBackupOverdue`)
+**There are no backups.** The documents are part of the image, so the search index can be rebuilt. Conversations, feedback,
+sessions, the day's token count and the kill-switch setting are lost. To start again on an empty database, keeping the damaged
+one aside under another name:
 
 ```bash
-kubectl --context <ctx> -n rag-chatbot get cronjob,jobs
-kubectl --context <ctx> -n rag-chatbot create job backup-now --from=cronjob/postgres-backup
-kubectl --context <ctx> -n rag-chatbot logs job/backup-now -f
+kubectl --context <ctx> -n rag-chatbot exec -i postgres-0 -c postgres -- psql -U rag -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+ALTER DATABASE ragchat WITH ALLOW_CONNECTIONS false;
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'ragchat';
+ALTER DATABASE ragchat RENAME TO ragchat_damaged;
+CREATE DATABASE ragchat;
+SQL
+kubectl --context <ctx> -n rag-chatbot rollout restart deploy/rag-chatbot    # builds the schema, then indexes the documents
 ```
 
 ## A customer asks for their data to be erased
 
 `./scripts/admin.sh <ctx> DELETE /v1/admin/conversations/<id>`, or for a signed-in caller
-`POST /v1/admin/owners/erase '{"sub":"..."}'`. Backups hold no conversations.
+`POST /v1/admin/owners/erase '{"sub":"..."}'`.
 
 ## Rotating secrets
 

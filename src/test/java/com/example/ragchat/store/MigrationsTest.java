@@ -160,6 +160,7 @@ class MigrationsTest {
      */
     @Test
     void appliedMigrationsAreNotEdited() throws Exception {
+        // V3 seeded one row for a backup job that was removed on 2026-12-23. Databases have run it, so the file stays.
         java.util.Map<String, String> pinned = java.util.Map.of(
                 "V1__baseline.sql", "564c9fb2ac0de7491e1001498819914b5e33ea4fd2743580e4c17ea4277ef69f",
                 "V2__shared_budget_and_service_mode.sql", "6278caa4d4cbdb26c457432d2c4e7f6d4e061c57a16b238ee487d49ad7e61746",

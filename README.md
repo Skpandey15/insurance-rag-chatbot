@@ -321,25 +321,9 @@ kubectl --context k3d-platform apply -f argocd/project.yaml
 
 Not covered: paging or an on-call rota, log collection, tracing, Postgres and Traefik metrics, and monitoring of the monitoring itself.
 
-## Backups
-
-A CronJob (`k8s/backup.yaml`) dumps the database at 02:30 UTC. A backup counts only once the job has **restored it** into a
-throwaway database and compared the counts; only then is the time recorded, and the newest seven are kept. The app exports that
-age (`rag_backup_age_seconds`), and an alert fires after 26 hours without one.
-
-- **Left out on purpose:** conversations, messages, feedback and sessions. They are personal data, deleted after the retention
-  period and on request, and copies in backups would undo both. So a restore brings back the documents, embeddings, operator
-  switches and token count, not chat history.
-- **Not disaster recovery.** The backups are on a volume of the same one-node cluster. Losing the machine loses both.
-- **Restore:** `./scripts/restore-backup.sh k3d-<cluster> [file]` restores into a new database `ragchat_restored` and leaves the
-  live one alone. Run against a scratch namespace, with the job made to fail on purpose (`eval/backup-2026-12-22/`).
-- **A new backup now:** `kubectl -n rag-chatbot create job backup-now --from=cronjob/postgres-backup`
-- On a cluster set up earlier, `argocd/project.yaml` has to be applied first: it now allows the CronJob and its volume. Until the
-  first backup runs, Argo CD shows the volume as "Progressing".
-
 ## Runbooks
 
-What to do when answers are wrong, Claude fails, the app or database is down, a backup is missing or data must be erased:
+What to do when answers are wrong, Claude fails, the app or database is down or data must be erased:
 [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md). Operator calls go through `scripts/admin.sh`.
 
 ## Following one request (logs)
@@ -735,10 +719,8 @@ with no status line is still open.
 7. **Honest errors during a database outage.** Chat requests get HTTP 500 where 503 with `Retry-After` is right (`/readyz`
    already returns 503). *Done when:* a test that stops the database sees 503s, then recovery without a restart.
    **Status:** Done for `POST /v1/chat/sync`: against an unreachable database it returned 503 with `Retry-After: 5` in 3.1 s, `/readyz` returned 503 and `/healthz` stayed 200. The streaming endpoint has already sent its 200 header, so it ends with an `error` event instead. Recovery after the database returns was checked earlier on the cluster (about 3 s).
-8. **A real database.** One Postgres pod with a 1 Gi volume. Use managed Postgres with pgvector, automated
+8. **A real database.** One Postgres pod with a 1 Gi volume and no backups. Use managed Postgres with pgvector, automated
    backups and point-in-time recovery, and do one restore drill. *Done when:* a restore into a new instance passes the golden eval.
-   **Status:** Partly (2026-12-22). A nightly backup is restored to prove it, to the same machine (see [Backups](#backups)). Not
-   done: a managed database, copies elsewhere, point-in-time recovery, the golden eval on a restored instance.
 9. **Schema migrations.** `schema.sql` runs at startup. Move to versioned migrations (Flyway or Liquibase) so a change can be
    reviewed, rolled forward and rolled back.
    **Status:** Mostly done (2026-12-21), except rolling back. Flyway 12.11.0 now runs `src/main/resources/db/migration/V<n>__<what>.sql` at start-up, in order,
@@ -773,9 +755,9 @@ with no status line is still open.
     counted against the budget). **Not done:** tracing
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
-    **Since (2026-12-22):** Prometheus, a Grafana dashboard and twelve alerts run in the cluster, scraping with a read-only token (see
+    **Since (2026-12-22):** Prometheus, a Grafana dashboard and eleven alerts run in the cluster, scraping with a read-only token (see
     [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, a dashboard watched during a load test,
-    and a drill of every alert (two were fired for real, all twelve in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
+    and a drill of every alert (two were fired for real, all eleven in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
@@ -838,7 +820,7 @@ established), and about the old value with 1000 ms. Both settings need the agree
    the cluster (indexes added with rows kept, purge endpoint, redaction through the ingress): the right rows go and the right ones stay, the scheduled
    job runs by itself, only one instance purges at a time, `0` switches it off, erasing removes the live session too. Not done:
    a legal sign-off of the retention period; who may read the log (today: anyone with database access; there is no
-   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are redacted only with a switch that is off in the cluster (dates of birth after a birth word, and US street addresses, are always; by pattern, not measured on real data); redaction recall on real data. (Backups leave the chat tables out, so they keep nothing that was deleted: step 8.)
+   read endpoint); finding all of one person's conversations when they were not signed in (signed-in callers: `POST /v1/admin/owners/erase`, checked live); names are redacted only with a switch that is off in the cluster (dates of birth after a birth word, and US street addresses, are always; by pattern, not measured on real data); backups will hold deleted data until they expire (there are no backups yet, step 8); redaction recall on real data
 
 ### Phase 3: make the answers trustworthy
 

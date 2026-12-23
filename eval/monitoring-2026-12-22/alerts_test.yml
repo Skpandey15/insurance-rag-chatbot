@@ -118,14 +118,3 @@ tests:
         alertname: ChatbotSwitchedDown
         exp_alerts:
           - { exp_labels: { severity: warning }, exp_annotations: { summary: "The kill switch is on (search only or hand-off only). Turn it back to normal when the cause is fixed." } }
-
-  - name: a day without a backup
-    interval: 1m
-    input_series:
-      - { series: 'rag_backup_age_seconds{job="rag-chatbot",instance="a"}', values: '90000+60x180' }
-    alert_rule_test:
-      - { eval_time: 60m, alertname: ChatbotBackupOverdue, exp_alerts: [] }
-      - eval_time: 120m
-        alertname: ChatbotBackupOverdue
-        exp_alerts:
-          - { exp_labels: { severity: warning }, exp_annotations: { summary: "No verified database backup for more than 26 hours." } }

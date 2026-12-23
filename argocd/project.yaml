@@ -18,8 +18,6 @@ spec:
     - { group: "", kind: ConfigMap }
     - { group: apps, kind: Deployment }
     - { group: apps, kind: StatefulSet }
-    - { group: batch, kind: CronJob }
-    - { group: "", kind: PersistentVolumeClaim }
     - { group: policy, kind: PodDisruptionBudget }
     - { group: networking.k8s.io, kind: NetworkPolicy }
     - { group: networking.k8s.io, kind: Ingress }
