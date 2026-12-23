@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="940" viewBox="0 0 1240 940">
+<defs>
+<marker id="mB" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2F6FDE"/></marker>
+<marker id="mG" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F9D55"/></marker>
+<marker id="mY" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+</defs>
+<rect x="0" y="0" width="1240" height="940" fill="#FFFFFF"/>
+<text x="44" y="40" font-family="Helvetica, Arial, sans-serif" font-size="26" font-weight="bold" fill="#1F2933" text-anchor="start">Enterprise RAG for 100M documents</text>
+<text x="44" y="66" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#4A5560" text-anchor="start">~1B chunks  ·  ~1.5 TB RAM for 2 index copies  ·  ~100 QPS peak  ·  write path is async, read path is sync</text>
+<rect x="16" y="84" width="1208" height="190" rx="14" fill="#F7FAFF" stroke="#BFD4F6" stroke-width="1.5"/>
+<text x="36" y="108" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1B4FAA" text-anchor="start">A  INGESTION</text>
+<text x="160" y="108" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">async, event-driven, idempotent</text>
+<rect x="44" y="128" width="166" height="130" rx="10" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="58" y="158" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Connectors</text>
+<text x="58" y="182" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">SharePoint, Confluence</text>
+<text x="58" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">S3, Jira, email, DBs</text>
+<text x="58" y="218" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">CDC, webhooks, crawl</text>
+<text x="58" y="236" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">+ ACL sync</text>
+<circle cx="44" cy="128" r="12" fill="#2F6FDE" stroke="#FFFFFF" stroke-width="2"/>
+<text x="44" y="132.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">1</text>
+<rect x="242" y="128" width="166" height="130" rx="10" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="256" y="158" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Kafka</text>
+<text x="256" y="182" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">realtime lane</text>
+<text x="256" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">backfill lane</text>
+<text x="256" y="218" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">separate quotas</text>
+<text x="256" y="236" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">retries + DLQ</text>
+<circle cx="242" cy="128" r="12" fill="#2F6FDE" stroke="#FFFFFF" stroke-width="2"/>
+<text x="242" y="132.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">2</text>
+<rect x="440" y="128" width="166" height="130" rx="10" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="454" y="158" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Parse + OCR</text>
+<text x="454" y="182" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">layout-aware parser</text>
+<text x="454" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">keeps tables, headings</text>
+<text x="454" y="218" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">OCR only if needed</text>
+<circle cx="440" cy="128" r="12" fill="#2F6FDE" stroke="#FFFFFF" stroke-width="2"/>
+<text x="440" y="132.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">3</text>
+<rect x="638" y="128" width="166" height="130" rx="10" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="652" y="158" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Dedupe + PII</text>
+<text x="652" y="182" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">hash + MinHash dedup</text>
+<text x="652" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">classify, redact PII</text>
+<text x="652" y="218" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">skip unchanged chunks</text>
+<circle cx="638" cy="128" r="12" fill="#2F6FDE" stroke="#FFFFFF" stroke-width="2"/>
+<text x="638" y="132.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">4</text>
+<rect x="836" y="128" width="166" height="130" rx="10" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="850" y="158" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Chunk + enrich</text>
+<text x="850" y="182" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">300–500 tokens</text>
+<text x="850" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">parent–child chunks</text>
+<text x="850" y="218" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">title + section path</text>
+<circle cx="836" cy="128" r="12" fill="#2F6FDE" stroke="#FFFFFF" stroke-width="2"/>
+<text x="836" y="132.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">5</text>
+<rect x="1034" y="128" width="166" height="130" rx="10" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="1048" y="158" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Embed</text>
+<text x="1048" y="182" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">dense 512-d, int8</text>
+<text x="1048" y="200" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">+ BM25 terms</text>
+<text x="1048" y="218" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">GPU fleet, versioned</text>
+<text x="1048" y="236" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">blue/green on upgrade</text>
+<circle cx="1034" cy="128" r="12" fill="#2F6FDE" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1034" y="132.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">6</text>
+<line x1="210" y1="193" x2="242" y2="193" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<line x1="408" y1="193" x2="440" y2="193" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<line x1="606" y1="193" x2="638" y2="193" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<line x1="804" y1="193" x2="836" y2="193" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<line x1="1002" y1="193" x2="1034" y2="193" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<rect x="16" y="300" width="1208" height="200" rx="14" fill="#FFFBF2" stroke="#F0D9A8" stroke-width="1.5"/>
+<text x="36" y="324" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#8A5A00" text-anchor="start">B  STORES</text>
+<text x="200" y="324" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">derived index, rebuildable from registry + S3</text>
+<rect x="44" y="342" width="364" height="140" rx="10" fill="#FFF4DF" stroke="#D98E04" stroke-width="1.8"/>
+<text x="58" y="372" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">IdP + ACL service</text>
+<text x="58" y="396" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">users → groups, per-document ACLs</text>
+<text x="58" y="414" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">synced continuously from the sources</text>
+<text x="58" y="432" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">short-TTL cache bounds staleness</text>
+<rect x="440" y="342" width="166" height="140" rx="10" fill="#FFF4DF" stroke="#D98E04" stroke-width="1.8"/>
+<text x="454" y="372" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Object store</text>
+<text x="454" y="396" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">raw files</text>
+<text x="454" y="414" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">+ parsed text</text>
+<text x="454" y="432" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">tens of TB</text>
+<rect x="638" y="342" width="166" height="140" rx="10" fill="#FFF4DF" stroke="#D98E04" stroke-width="1.8"/>
+<text x="652" y="372" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Doc registry</text>
+<text x="652" y="396" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">Postgres</text>
+<text x="652" y="414" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">doc_id, version, hash,</text>
+<text x="652" y="432" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">ACL, status</text>
+<text x="652" y="450" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">= source of truth</text>
+<rect x="836" y="342" width="364" height="140" rx="10" fill="#FFE9B8" stroke="#D98E04" stroke-width="3"/>
+<text x="850" y="372" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Hybrid index  (OpenSearch or Vespa)</text>
+<text x="850" y="396" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">BM25 + ANN on every chunk (~1B chunks)</text>
+<text x="850" y="414" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">~30 primary shards x 2 replicas, multi-AZ</text>
+<text x="850" y="432" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">HOT: in-RAM HNSW, int8 (recent / popular)</text>
+<text x="850" y="450" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">COLD: PQ / disk ANN on NVMe (long tail)</text>
+<text x="850" y="468" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">fields: text, vector, doc_id, allowed_principals</text>
+<line x1="170" y1="258" x2="170" y2="342" stroke="#6B7785" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#mY)"/>
+<text x="178" y="292" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">ACL sync</text>
+<line x1="523" y1="258" x2="523" y2="342" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<text x="531" y="292" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">raw + parsed</text>
+<line x1="721" y1="258" x2="721" y2="342" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<line x1="721" y1="342" x2="721" y2="258" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<text x="729" y="292" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">hash + version lookup</text>
+<line x1="1117" y1="258" x2="1117" y2="342" stroke="#2F6FDE" stroke-width="2.2" marker-end="url(#mB)"/>
+<text x="1125" y="292" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">upsert chunks</text>
+<rect x="16" y="520" width="1208" height="364" rx="14" fill="#F6FCF8" stroke="#BFE3CD" stroke-width="1.5"/>
+<text x="36" y="544" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#14703C" text-anchor="start">C  QUERY</text>
+<text x="130" y="544" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">sync, p95 time-to-first-token ~2 s</text>
+<rect x="44" y="564" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="58" y="594" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Gateway + AuthN</text>
+<text x="58" y="618" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">question from UI / API</text>
+<text x="58" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">rate limits, tenancy</text>
+<text x="58" y="654" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">start audit trail</text>
+<circle cx="44" cy="564" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="44" y="568.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">1</text>
+<rect x="242" y="564" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="256" y="594" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Principals</text>
+<text x="256" y="618" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">user → groups (IdP)</text>
+<text x="256" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">cached, short TTL</text>
+<circle cx="242" cy="564" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="242" y="568.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">2</text>
+<rect x="440" y="564" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="454" y="594" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Understand query</text>
+<text x="454" y="618" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">rewrite using history</text>
+<text x="454" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">route: RAG / SQL / chat</text>
+<text x="454" y="654" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">extract date, source</text>
+<text x="454" y="672" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">filters</text>
+<circle cx="440" cy="564" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="440" y="568.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">3</text>
+<rect x="638" y="564" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="652" y="594" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Embed query</text>
+<text x="652" y="618" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">same model + version</text>
+<text x="652" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">as the index</text>
+<text x="652" y="654" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">query cache</text>
+<circle cx="638" cy="564" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="638" y="568.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">4</text>
+<rect x="836" y="564" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="850" y="594" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Hybrid retrieve</text>
+<text x="850" y="618" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">BM25 top-100</text>
+<text x="850" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">kNN top-100 (parallel)</text>
+<text x="850" y="654" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">ACL pre-filter</text>
+<circle cx="836" cy="564" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="836" y="568.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">5</text>
+<rect x="1034" y="564" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="1048" y="594" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Fuse + rerank</text>
+<text x="1048" y="618" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">RRF merges both lists</text>
+<text x="1048" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">cross-encoder on GPU</text>
+<text x="1048" y="654" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">keep top ~10</text>
+<circle cx="1034" cy="564" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1034" y="568.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">6</text>
+<line x1="210" y1="629" x2="242" y2="629" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="408" y1="629" x2="440" y2="629" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="606" y1="629" x2="638" y2="629" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="804" y1="629" x2="836" y2="629" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="1002" y1="629" x2="1034" y2="629" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="380" y1="564" x2="380" y2="482" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="380" y1="482" x2="380" y2="564" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<text x="388" y="514" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">resolve user → groups</text>
+<line x1="919" y1="564" x2="919" y2="482" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="919" y1="482" x2="919" y2="564" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<text x="927" y="514" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#4A5560" text-anchor="start" font-style="italic">search, ACL-filtered</text>
+<line x1="1117" y1="694" x2="1117" y2="734" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<rect x="1034" y="734" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="1048" y="764" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Verify ACLs</text>
+<text x="1048" y="788" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">authoritative check</text>
+<text x="1048" y="806" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">on final ~20 chunks</text>
+<text x="1048" y="824" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">then build context:</text>
+<text x="1048" y="842" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">dedupe, token budget</text>
+<circle cx="1034" cy="734" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1034" y="738.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">7</text>
+<rect x="836" y="734" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="850" y="764" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">LLM generate</text>
+<text x="850" y="788" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">cited answer only</text>
+<text x="850" y="806" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">small vs large model</text>
+<text x="850" y="824" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">prompt caching</text>
+<text x="850" y="842" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">context cap ~6k tok</text>
+<circle cx="836" cy="734" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="836" y="738.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">8</text>
+<rect x="638" y="734" width="166" height="130" rx="10" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="652" y="764" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Ground + answer</text>
+<text x="652" y="788" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">claims vs sources</text>
+<text x="652" y="806" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">abstain if unsupported</text>
+<text x="652" y="824" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">stream answer + cites</text>
+<circle cx="638" cy="734" r="12" fill="#1F9D55" stroke="#FFFFFF" stroke-width="2"/>
+<text x="638" y="738.5" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">9</text>
+<line x1="1034" y1="799" x2="1002" y2="799" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="836" y1="799" x2="804" y2="799" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<line x1="638" y1="799" x2="606" y2="799" stroke="#1F9D55" stroke-width="2.2" marker-end="url(#mG)"/>
+<rect x="440" y="769" width="166" height="60" rx="30" fill="#FFFFFF" stroke="#1F9D55" stroke-width="2.2"/>
+<text x="523.0" y="795" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="middle">Answer to user</text>
+<text x="523.0" y="814" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="middle">streamed + cited</text>
+<rect x="44" y="734" width="364" height="130" rx="10" fill="#F3F4F6" stroke="#9AA5B1" stroke-width="1.8"/>
+<text x="58" y="760" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1F2933" text-anchor="start">Design rules</text>
+<text x="58" y="782" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">1  ACLs enforced twice: index pre-filter, then</text>
+<text x="58" y="799" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">    an authoritative check before the LLM</text>
+<text x="58" y="816" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">2  Index is derived: rebuild from registry + S3</text>
+<text x="58" y="833" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">3  Tiering + int8: ~1B chunks in ~1.5 TB RAM</text>
+<text x="58" y="850" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">4  Eval gate, tracing, audit log, cost quotas</text>
+<rect x="44" y="904" width="16" height="16" rx="4" fill="#EAF2FF" stroke="#2F6FDE" stroke-width="1.8"/>
+<text x="68" y="917" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">Write path</text>
+<rect x="180" y="904" width="16" height="16" rx="4" fill="#FFF4DF" stroke="#D98E04" stroke-width="1.8"/>
+<text x="204" y="917" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">Stores</text>
+<rect x="290" y="904" width="16" height="16" rx="4" fill="#E8F7EE" stroke="#1F9D55" stroke-width="1.8"/>
+<text x="314" y="917" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">Read path</text>
+<line x1="410" y1="912" x2="446" y2="912" stroke="#6B7785" stroke-width="2.2" stroke-dasharray="6 5"/>
+<text x="454" y="917" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#4A5560" text-anchor="start">metadata sync</text>
+</svg>
