@@ -26,6 +26,14 @@ kubectl --context <ctx> -n rag-chatbot logs deploy/rag-chatbot -c app --since=15
 
 Every pod follows within 5 s; it survives restarts; no deploy is involved. An alert fires if it is left on.
 
+With personal sign-in on, `export ADMIN_JWT=<your token>` first. If nobody can sign in (identity provider down), set the switch in
+the database; this is not recorded in `admin_audit`, so write it down:
+
+```bash
+kubectl --context <ctx> -n rag-chatbot exec -i postgres-0 -c postgres -- psql -U rag -d ragchat -c \
+  "INSERT INTO service_setting (name, value) VALUES ('mode','HANDOFF_ONLY') ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = now()"
+```
+
 ## Wrong answers are reported
 
 1. If customers could be misled, switch to `handoff_only`.

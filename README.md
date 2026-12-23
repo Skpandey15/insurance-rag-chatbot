@@ -182,8 +182,8 @@ Operating notes:
   `kubectl -n rag-chatbot create secret generic anthropic-api-key --from-literal=ANTHROPIC_API_KEY=...`
   `kubectl -n rag-chatbot rollout restart deploy/rag-chatbot`. Without it the app runs in search mode.
 - **Admin endpoints** need `X-Admin-Token` (value in the `rag-chatbot-secrets` Secret). With no token configured they answer
-  to loopback callers only. They are not routed through the ingress at all: use `kubectl port-forward`. This is a shared-secret
-  stopgap, not real authN/Z.
+  to loopback callers only. They are not routed through the ingress at all: use `kubectl port-forward`. The cluster has no
+  identity provider, so it still runs on this shared secret; personal sign-in is built (see "Operator sign-in" below).
 - **Probes:** `/healthz` (alive) and `/readyz` (database reachable and this instance has finished its startup indexing pass; until 2026-12-20 it turned green after the *first* document was stored, see `eval/readiness-2026-12-20/`). During a database outage the
   database call fails after 3 seconds (`hikari.connection-timeout`), so `/readyz` returns 503 quickly, and `POST /v1/chat/sync`
   answers 503 with `Retry-After: 5`. The streaming `POST /v1/chat` has already sent its 200 header by then, so it ends with an
@@ -361,6 +361,8 @@ across services. With sign-in off, a conversation id lets its holder continue th
 | `GET /v1/admin/mode` · `PUT /v1/admin/mode` `{"mode": "..."}` | The kill switch, followed by every instance within 5 s (see below) |
 | `GET /v1/admin/stats` | Active documents/chunks, which LLM mode is running, the chat admission gate (limit, in flight, queued, refused), the database pool (size, in use, waiting) and how many answered turns could not be stored |
 | `POST /v1/admin/retention/run` | Run the retention purge now (see "What is stored, and for how long") |
+| `GET /v1/admin/reviews` · `PUT /v1/admin/reviews/{messageId}` | The thumbs-down review queue (step 19 below, and the runbook) |
+| `GET /v1/admin/audit?limit=100` | Who called which operator endpoint, newest first |
 | `DELETE /v1/admin/conversations/{id}` | Erase everything stored about one conversation: messages, feedback, record and live session |
 | `GET /v1/admin/eval.txt` · `/eval` | Run the golden-set evaluation (text table / JSON) |
 | `GET /v1/admin/eval/signals.tsv` | Every relevance signal per labelled case, for offline analysis |
@@ -378,7 +380,30 @@ mode stays in force. Checked with two instances against one database (`eval/shar
 token budget: with a budget that three answers use up, each instance on its own let four through and forgot on restart; now the
 fourth gets search mode, on either instance and after a restart.
 
-Admin endpoints (`/v1/admin/**`) answer to loopback callers only, or require the `X-Admin-Token` header when `app.admin-token` (`APP_ADMIN_TOKEN`) is set.
+### Operator sign-in (`app.admin-auth`)
+
+By default (`mode: token`) the operator endpoints (`/v1/admin/**`) answer to loopback callers only, or require the
+`X-Admin-Token` header when `app.admin-token` (`APP_ADMIN_TOKEN`) is set. One shared secret cannot say who did what.
+
+With `mode: jwt` each person calls with their own bearer token and the shared token and localhost open nothing:
+
+```bash
+APP_ADMINAUTH_MODE=jwt
+APP_ADMINAUTH_JWT_JWKSURL=https://<your identity provider>/.well-known/jwks.json
+APP_ADMINAUTH_JWT_ISSUER=https://<your identity provider>
+APP_ADMINAUTH_JWT_AUDIENCE=<the audience your provider puts in operator tokens>
+```
+
+The role claim (`roles` by default; `app.admin-auth.roles-claim`) must hold `chatbot-operator` (everything) or `chatbot-viewer`
+(GET only). Issuer and audience are required. `scripts/admin.sh` sends `ADMIN_JWT` when it is set. If the identity provider is
+down, operators cannot sign in: the kill switch then has to be set in the database (see the runbook).
+
+**Every operator call that is let in is recorded** (who, what, result) in the log and in `admin_audit`, which the service's own
+database user can add to and read but not change or delete; the database owner still can. In token mode the record can only say
+`shared-token`. Refused calls are logged, not recorded in the table. Nothing purges the table.
+
+Checked with the running application and HS256 tokens made for the test (no token and the shared token: 401; viewer: reads, 403
+on a change; operator: both; the audit listed each by name). **No real identity provider has been connected.**
 
 ### Caller authentication (`app.auth`, off by default)
 
@@ -681,7 +706,7 @@ The launch-blocking items here are put in order, with "done when" checks, in [Pa
 | LLM query rewriting for follow-ups | **Next.** The rule-based follow-up handling (`FollowUpQuery` + second look) fixed the failures found live, but it is a heuristic over 26 test cases. An LLM rewrite into a standalone question, with the rule as fallback, is the planned upgrade |
 | Redis session store | **Not needed for now.** Sessions can live in Postgres (`app.session-store=postgres`), which removes the single-instance limit with no new infrastructure. Redis would only matter for lower latency at high volume |
 | Blue/green index with an eval gate before promotion | v2. Today re-indexing replaces a document atomically, but there is no staged index |
-| Real authN/Z on admin endpoints, an identity provider actually connected, bot protection | Admin has only a shared-secret token. Customer authentication exists but is optional (off in the cluster); it uses a maintained JWT library with key-set rotation, tested only against a stand-in provider (see Caller authentication). Rate limits exist per pod and at the gateway |
+| Real authN/Z on admin endpoints, an identity provider actually connected, bot protection | Personal operator sign-in with roles and an audit record is built (see Operator sign-in) but off in the cluster, which has no identity provider. Customer authentication exists but is optional (off in the cluster); it uses a maintained JWT library with key-set rotation, tested only against a stand-in provider (see Caller authentication). Rate limits exist per pod and at the gateway |
 | Semantic/response caching, per-customer cost budgets, tracing | v2. One daily token budget for the whole service exists |
 | Real groundedness check | Today: "answer cites at least one valid source, or explicitly abstains". Not a claim-by-claim verification |
 | Filtered ANN caveat | At this size Postgres scans exactly. At scale, pgvector's HNSW + filters can return fewer than K rows (see pgvector iterative scans) |
@@ -716,7 +741,8 @@ with no status line is still open.
 4. **Real admin access.** The shared-secret token is a stopgap, and the ingress exposes `/v1/admin/**`. Move the admin routes
    off the public ingress (an internal listener or a separate service) and put them behind SSO or mTLS. *Done when:*
    `/v1/admin/stats` cannot be reached from the public hostname.
-   **Status:** Partly. The ingress now routes only the UI, `/v1/chat*` and `/v1/feedback`; on the cluster `/v1/admin/*`, `/healthz` and `/readyz` return 404 from outside, and admin still works through a port-forward with the token (401 without it). Not done: SSO or mTLS.
+   **Status:** Partly. The ingress now routes only the UI, `/v1/chat*` and `/v1/feedback`; on the cluster `/v1/admin/*`, `/healthz` and `/readyz` return 404 from outside, and admin still works through a port-forward with the token (401 without it). **Since (2026-12-23):** personal sign-in with operator
+   and viewer roles and an audit record is built and tested (see Operator sign-in); connecting a real identity provider is not done.
 5. **Secrets and transport.** TLS on the ingress, the Claude key in a secret manager with rotation, images pulled from a
    registry (today the image is loaded straight into the node). *Done when:* the key can be rotated without a redeploy.
    **Status:** Partly (2026-12-22). With automatic deployment the cluster pulls the image from ghcr.io, pinned by digest. The service

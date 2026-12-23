@@ -17,6 +17,12 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 [ -n "$PORT" ] || { cat "$LOG" >&2; exit 1; }
-printf 'X-Admin-Token: %s' "$($K get secret rag-chatbot-secrets -o jsonpath='{.data.admin-token}' | base64 -d)" \
+# With personal sign-in on (app.admin-auth.mode=jwt), export ADMIN_JWT with your own token; otherwise the shared one is read.
+if [ -n "${ADMIN_JWT:-}" ]; then
+  AUTH="Authorization: Bearer $ADMIN_JWT"
+else
+  AUTH="X-Admin-Token: $($K get secret rag-chatbot-secrets -o jsonpath='{.data.admin-token}' | base64 -d)"
+fi
+printf '%s' "$AUTH" \
   | curl -sS -X "$METHOD" -H @- -H 'Content-Type: application/json' ${BODY:+--data "$BODY"} -w '\nHTTP %{http_code}\n' \
       "http://127.0.0.1:$PORT$URL_PATH"

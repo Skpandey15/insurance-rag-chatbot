@@ -30,8 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Operator endpoints. No authentication in the MVP, so the server binds to 127.0.0.1 only (see application.yml).
- * Before exposing this anywhere, put it behind real auth.
+ * Operator endpoints, guarded by {@link AdminAccess}. They are not routed from outside the cluster.
  */
 @RestController
 @RequestMapping("/v1/admin")
@@ -76,7 +75,9 @@ public class AdminController {
     /** Sets it for every instance; the others follow within a few seconds. */
     @PutMapping("/mode")
     public Map<String, Object> setMode(@RequestBody ModeRequest request) {
-        serviceMode.set(ServiceMode.parse(request == null ? null : request.mode()));
+        ServiceMode next = ServiceMode.parse(request == null ? null : request.mode());
+        serviceMode.set(next);
+        AdminAccess.detail("mode " + next);
         return mode();
     }
 
@@ -126,6 +127,7 @@ public class AdminController {
         }
         String iss = req.iss() != null ? req.iss() : auth.jwt().issuer();
         String owner = JwtVerifier.ownerOf(iss == null ? "" : iss.strip(), req.sub());
+        AdminAccess.detail("owner " + owner);   // the hashed id, as stored; never the sign-in name
         int liveSessions = sessions.removeByOwner(owner);
         var r = retention.eraseOwner(owner);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -138,7 +140,9 @@ public class AdminController {
 
     @PostMapping("/reindex")
     public IngestionService.IngestReport reindex(@RequestParam(defaultValue = "false") boolean force) {
-        return ingestion.ingest(force);
+        IngestionService.IngestReport report = ingestion.ingest(force);
+        AdminAccess.detail("force=" + force + (report.rejected() == null ? "" : ", rejected"));
+        return report;
     }
 
     @GetMapping("/stats")
