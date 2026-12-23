@@ -86,6 +86,13 @@ Re-run results: golden eval **89/106, 0 unexpected failures** (unchanged); retri
 decisions are the same as run 1 except C3, which improved. All 8 unanswerable-question cases still end in an abstention or a gate
 refusal. Cost of the re-runs: about $0.11 per 17-question pass and about $0.40 for the 26 follow-up cases, at listed prices.
 
+**Search results used to depend on storage order (fixed 2026-12-23).** Many passages get the same keyword score (11 tied on one
+golden question), and ties came back in whatever order the database held them; the merge step then broke its own ties by row id.
+Indexing the *same* documents again could change which passages an answer was built from, and one "must not answer" question
+flipped between answered and not answered. Ties are now broken by similarity, then the document's own order, so the same documents
+always give the same result (checked over three re-indexes and a restart). Same 89/106 with the same decision on every question;
+hit@5 is 55/57 and MRR 0.927. The older 56/57 and 0.939 were one of the possible orders.
+
 What is still weak:
 
 - **The follow-up rule is a heuristic.** It looks for pronouns and topic words, not meaning. The second look covers its main failure

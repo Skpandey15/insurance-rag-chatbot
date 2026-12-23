@@ -78,6 +78,25 @@ class StoreDatabaseTest {
     }
 
     @Test
+    void theSameDocumentsGiveTheSameSearchResultsInWhateverOrderTheyWereIndexed() {
+        // Forty passages with the same keyword score: without a tie-break, storage order decides which five make the cut.
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            ids.add("doc-" + (char) ('a' + i / 10) + (i % 10));
+        }
+        ids.forEach(id -> index(id, "CA", "towing is covered " + id));
+        float[] q = EMBEDDER.embed("towing");
+        List<String> before = db.chunks().keywordSearch("towing", q, "CA", "auto", 5).stream().map(RetrievedChunk::docId).toList();
+
+        for (int i = ids.size() - 1; i >= 0; i -= 2) {
+            index(ids.get(i), "CA", "towing is covered " + ids.get(i));
+        }
+
+        assertThat(db.chunks().keywordSearch("towing", q, "CA", "auto", 5)).extracting(RetrievedChunk::docId)
+                .containsExactlyElementsOf(before);
+    }
+
+    @Test
     void aReplacedDocumentLosesItsOldText() {
         index("auto-ca", "CA", "rental cars are paid for thirty days");
         index("auto-ca", "CA", "rental cars are paid for forty days");
