@@ -31,9 +31,20 @@ Every pod follows within 5 s; it survives restarts; no deploy is involved. An al
 1. If customers could be misled, switch to `handoff_only`.
 2. Get the reference code or the question, and find the request in the log. The turn is in the database for the retention period.
 3. A wrong or out-of-date **document**: fix it under `data/docs/` in a pull request. Merging it deploys it, and the changed
-   document is indexed again at start-up.
+   document is indexed again at start-up, if the golden questions pass with it (next section).
 4. A right document but a wrong choice of passage or a wrong refusal: add the question to the golden set, then fix.
 5. Ask the same question, then switch back to `normal`.
+
+## A document update was refused (`ChatbotDocumentUpdateRejected`)
+
+Customers are being answered from the **previous** documents; the change is not live. The rest of the release is.
+
+1. Why: `kubectl --context <ctx> -n rag-chatbot logs deploy/rag-chatbot -c app | grep 'Document update rejected'`. It names the
+   first failed questions and what they found instead.
+2. The document is wrong: fix it under `data/docs/` in a pull request. The change is right and the question is out of date: change
+   `eval/golden.tsv` in the same pull request.
+3. The reason is a database error, not a question: `kubectl --context <ctx> -n rag-chatbot rollout restart deploy/rag-chatbot`.
+   Each new pod tries the update again.
 
 ## Claude is failing, slow or too expensive
 

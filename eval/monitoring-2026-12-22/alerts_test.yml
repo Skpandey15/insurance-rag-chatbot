@@ -18,12 +18,14 @@ tests:
       - { series: 'logback_events_total{job="rag-chatbot",level="error"}', values: '0x30' }
       - { series: 'hikaricp_connections_pending{job="rag-chatbot"}', values: '0x30' }
       - { series: 'rag_llm_breaker_open{job="rag-chatbot"}', values: '0x30' }
+      - { series: 'rag_index_rejected{job="rag-chatbot",instance="a"}', values: '0x30' }
       - { series: 'rag_llm_daily_tokens_used{job="rag-chatbot"}', values: '0+500x30' }
       - { series: 'rag_llm_daily_tokens_limit{job="rag-chatbot"}', values: '0x30' }
       - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="1.0"}', values: '0+10x30' }
       - { series: 'rag_chat_latency_seconds_bucket{job="rag-chatbot",le="+Inf"}', values: '0+10x30' }
     alert_rule_test:
       - { eval_time: 30m, alertname: ChatbotDown, exp_alerts: [] }
+      - { eval_time: 30m, alertname: ChatbotDocumentUpdateRejected, exp_alerts: [] }
       - { eval_time: 30m, alertname: ChatbotCopyMissing, exp_alerts: [] }
       - { eval_time: 30m, alertname: ChatbotServerErrors, exp_alerts: [] }
       - { eval_time: 30m, alertname: ChatbotLoggingErrors, exp_alerts: [] }
@@ -118,3 +120,15 @@ tests:
         alertname: ChatbotSwitchedDown
         exp_alerts:
           - { exp_labels: { severity: warning }, exp_annotations: { summary: "The kill switch is on (search only or hand-off only). Turn it back to normal when the cause is fixed." } }
+
+  - name: a document update is refused
+    interval: 1m
+    input_series:
+      - { series: 'rag_index_rejected{job="rag-chatbot",instance="a"}', values: '0x4 1x20' }
+      - { series: 'rag_index_rejected{job="rag-chatbot",instance="b"}', values: '0x30' }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: ChatbotDocumentUpdateRejected, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: ChatbotDocumentUpdateRejected
+        exp_alerts:
+          - { exp_labels: { severity: warning }, exp_annotations: { summary: "A document update failed its check; the previous documents are still being served. The reason is in the log line 'Document update rejected'." } }

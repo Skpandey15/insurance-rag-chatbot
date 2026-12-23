@@ -27,7 +27,7 @@ class IngestRunnerTest {
         final List<String> calls = new ArrayList<>();
 
         Scripted() {
-            super(null, null, null, null, null, null);
+            super(null, null, null, null, null, null, null, null, null, true);
         }
 
         @Override

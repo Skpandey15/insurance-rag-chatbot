@@ -750,7 +750,14 @@ with no status line is still open.
    and new pods ran side by side (`eval/redeploy-batch-2026-12-22/`; light traffic, not a load test).
 10. **Staged document updates.** Re-indexing replaces a document in place. Build the new index beside the old one, run the golden
    eval against it and promote only if it passes (blue/green). *Done when:* a deliberately bad document set is rejected by the gate.
-   **Status:** Open. Indexing is now serialised across replicas with an advisory lock (checked: while the lock was held a reindex was skipped, and it ran again once the lock was free), but there is still no staged index.
+   **Status:** Done in code (2026-12-23), by a different route than blue/green. An update of the index is one database transaction:
+   the new text is written, the golden questions are asked inside it, and it commits only if none fails unexpectedly, so customers
+   see the previous documents until then and keep them if it is refused (`ChatbotDocumentUpdateRejected`, runbook). A first index of
+   an empty database is not checked. Shown on a real database: a gutted California auto document was refused (8 of 106 failed) and
+   all 70 passages stayed in service; two good edits went live. About 2 s on the cluster's size of corpus. **Limits:** it checks
+   which document answers a question, not what the document says, so a wrong dollar amount passes; the release's new code still
+   runs, on the old documents; a new document needs a golden question (a unit test enforces that); no bad release has been pushed
+   through the cluster itself. Switch off with `APP_INDEXCHECK=false`.
 ### Phase 2: see it and size it
 
 11. **Metrics, tracing and alerts.** Today there is one log line per answer (decision, model, confidence, latency, degraded) and
@@ -769,9 +776,9 @@ with no status line is still open.
     counted against the budget). **Not done:** tracing
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
-    **Since (2026-12-22):** Prometheus, a Grafana dashboard and eleven alerts run in the cluster, scraping with a read-only token (see
+    **Since (2026-12-22):** Prometheus, a Grafana dashboard and twelve alerts run in the cluster, scraping with a read-only token (see
     [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, a dashboard watched during a load test,
-    and a drill of every alert (two were fired for real, all eleven in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
+    and a drill of every alert (of the first eleven, two were fired for real; all twelve are in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
