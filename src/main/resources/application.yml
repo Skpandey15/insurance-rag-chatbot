@@ -85,6 +85,16 @@ app:
   eval-file: eval/golden.tsv
   metrics-token: ${APP_METRICS_TOKEN:}   # read-only: "Authorization: Bearer" on /v1/admin/metrics, nothing else (Prometheus)
   admin-token: ${APP_ADMIN_TOKEN:}   # unset = admin endpoints answer to localhost only; set = header X-Admin-Token required
+  admin-auth:                 # who may call /v1/admin/** (see AdminAuthProperties)
+    mode: token               # token = the shared admin-token above (or localhost only) | jwt = each person's own bearer token
+    jwt:                      # used only when mode=jwt: same settings as auth.jwt below. issuer and audience are required
+      algorithm: RS256
+      jwks-url: ""            # env: APP_ADMINAUTH_JWT_JWKSURL
+      issuer: ""
+      audience: ""
+    roles-claim: roles        # Keycloak: realm_access.roles
+    operator-role: chatbot-operator   # everything
+    viewer-role: chatbot-viewer       # GET only
   lexicon-file: data/lexicon.tsv   # customer words -> document words; empty disables query expansion
   ingest-on-startup: true
   index-check: true         # an update of the indexed documents goes live only if the golden questions pass with it (see IngestionService)

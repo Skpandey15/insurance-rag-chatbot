@@ -27,6 +27,8 @@ import java.security.interfaces.RSAPublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.text.ParseException;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Collections;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -63,7 +65,8 @@ import tools.jackson.databind.json.JsonMapper;
 public final class JwtVerifier {
 
     /** A verified caller. {@code owner} is the stable, opaque id conversations are bound to (see {@link #ownerOf}). */
-    public record Caller(String issuer, String subject, String owner) {}
+    /** {@code roles} is empty unless the verifier was told which claim holds them. */
+    public record Caller(String issuer, String subject, String owner, Set<String> roles) {}
 
     /** Why a token was refused. For logs only: the client is told nothing more than "invalid token". */
     public enum Failure {
@@ -95,6 +98,7 @@ public final class JwtVerifier {
     private final JWSVerificationKeySelector<SecurityContext> keySelector;      // RS256 with a key set; null otherwise
     private final String issuer;
     private final String audience;
+    private final String rolesClaim;
     private final long skewSeconds;
     private final int maxTokenChars;
     private final AtomicBoolean keySetEverRead = new AtomicBoolean();   // distinguishes "unknown key id" from "never got the keys"
@@ -102,11 +106,21 @@ public final class JwtVerifier {
 
     /** Fails the start (IllegalStateException) when the key material is missing or too weak: the service must not run open. */
     public JwtVerifier(AuthProperties.Jwt cfg) {
-        this(cfg, null);
+        this(cfg, (JwksRetriever) null, "");
+    }
+
+    /** A verifier that also reads the caller's roles from the named claim. */
+    public static JwtVerifier readingRoles(AuthProperties.Jwt cfg, String rolesClaim) {
+        return new JwtVerifier(cfg, (JwksRetriever) null, rolesClaim.strip());
     }
 
     /** For tests: the retriever that reads the key set (a real one is used when null). */
     JwtVerifier(AuthProperties.Jwt cfg, JwksRetriever retriever) {
+        this(cfg, retriever, "");
+    }
+
+    private JwtVerifier(AuthProperties.Jwt cfg, JwksRetriever retriever, String rolesClaim) {
+        this.rolesClaim = rolesClaim;
         this.algorithm = cfg.algorithm().strip();
         this.issuer = cfg.issuer().strip();
         this.audience = cfg.audience().strip();
@@ -229,7 +243,32 @@ public final class JwtVerifier {
         if (sub == null || !sub.isString() || !validSubject(sub.asString())) {
             return fail(Failure.BAD_SUBJECT);
         }
-        return new Result(new Caller(iss, sub.asString(), ownerOf(iss, sub.asString())), null);
+        return new Result(new Caller(iss, sub.asString(), ownerOf(iss, sub.asString()), roles(p)), null);
+    }
+
+    /** The claim by its whole name first (some providers use a URL as the name), else dot by dot into nested objects. */
+    private Set<String> roles(JsonNode payload) {
+        if (rolesClaim.isEmpty()) {
+            return Set.of();
+        }
+        JsonNode node = payload.get(rolesClaim);
+        if (node == null) {
+            node = payload;
+            for (String part : rolesClaim.split("\\.")) {
+                node = node == null ? null : node.get(part);
+            }
+        }
+        Set<String> roles = new HashSet<>();
+        if (node != null && node.isString()) {
+            Collections.addAll(roles, node.asString().strip().split("\\s+"));
+        } else if (node != null && node.isArray()) {
+            node.forEach(role -> {
+                if (role.isString()) {
+                    roles.add(role.asString());
+                }
+            });
+        }
+        return Set.copyOf(roles);
     }
 
     /**

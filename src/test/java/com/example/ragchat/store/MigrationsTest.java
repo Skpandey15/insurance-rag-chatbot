@@ -165,6 +165,7 @@ class MigrationsTest {
                 "V1__baseline.sql", "564c9fb2ac0de7491e1001498819914b5e33ea4fd2743580e4c17ea4277ef69f",
                 "V2__shared_budget_and_service_mode.sql", "6278caa4d4cbdb26c457432d2c4e7f6d4e061c57a16b238ee487d49ad7e61746",
                 "V3__backup_heartbeat.sql", "81960e1d39797f96aed73cee01e8d2e6605a869f3445f3f82ac05d0c0d95ce98",
+                "V5__admin_audit.sql", "3f7c28a551e26d8f5084b5c4ac476a823777d6863d33402eac95b2e96afabf71",
                 "V4__review_queue.sql", "a10c9fc27e2039533dc01a5e6f090338e8b3b70d70a6900bebfa01e425682ec7");
         for (var e : pinned.entrySet()) {
             byte[] bytes = new ClassPathResource("db/migration/" + e.getKey()).getInputStream().readAllBytes();

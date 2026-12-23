@@ -186,6 +186,16 @@ class StoreDatabaseTest {
     }
 
     @Test
+    void operatorActionsAreListedNewestFirst() {
+        AdminAuditRepository audit = new AdminAuditRepository(jdbc);
+        audit.record("olga", "PUT /v1/admin/mode", "mode SEARCH_ONLY", 200);
+        audit.record("victor", "GET /v1/admin/reviews", null, 200);
+
+        assertThat(audit.latest(10)).extracting(AdminAuditRepository.Entry::actor).containsExactly("victor", "olga");
+        assertThat(audit.latest(1)).singleElement().extracting(AdminAuditRepository.Entry::detail).isNull();
+    }
+
+    @Test
     void onlyOneHolderOfAnAdvisoryLockAtATime() {
         var inside = AdvisoryLock.runExclusively(db.dataSource(), 42L, "testing", () ->
                 AdvisoryLock.runExclusively(db.dataSource(), 42L, "testing", () -> "second"));

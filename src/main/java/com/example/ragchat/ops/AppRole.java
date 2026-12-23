@@ -63,6 +63,7 @@ final class AppRole {
                 "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + role,
                 "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO " + role,
                 "REVOKE ALL ON TABLE flyway_schema_history FROM " + role,
+                "REVOKE UPDATE, DELETE ON TABLE admin_audit FROM " + role,   // what was recorded stays recorded
                 "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO " + role,
                 "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO " + role);
     }

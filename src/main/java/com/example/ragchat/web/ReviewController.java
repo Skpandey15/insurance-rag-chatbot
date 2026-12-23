@@ -76,6 +76,7 @@ public class ReviewController {
             return ResponseEntity.status(404).body(Map.of("error", "no open review for this message"));
         }
         meters.counter("rag.reviews.closed", "outcome", name).increment();
+        AdminAccess.detail("outcome " + name);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("messageId", messageId);
         out.put("outcome", name);

@@ -44,7 +44,12 @@ class AppRoleDatabaseTest {
             assertThat(app.queryForObject("SELECT tokens FROM token_usage", Long.class)).isEqualTo(6);
             app.update("DELETE FROM token_usage");
 
+            // The record of operator actions: the service adds to it and reads it, and cannot rewrite it.
+            app.update("INSERT INTO admin_audit (actor, action, status) VALUES ('a', 'PUT /v1/admin/mode', 200)");
+            assertThat(app.queryForObject("SELECT count(*) FROM admin_audit", Integer.class)).isEqualTo(1);
+
             for (String forbidden : new String[] {
+                    "UPDATE admin_audit SET actor = 'someone else'", "DELETE FROM admin_audit",
                     "CREATE TABLE other (x int)", "ALTER TABLE messages ADD COLUMN x int", "DROP TABLE messages", "TRUNCATE messages",
                     "SELECT * FROM flyway_schema_history", "CREATE ROLE someone", "CREATE DATABASE something"}) {
                 assertThatThrownBy(() -> app.execute(forbidden)).as(forbidden)
