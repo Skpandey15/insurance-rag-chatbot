@@ -776,9 +776,9 @@ with no status line is still open.
     counted against the budget). **Not done:** tracing
     (no collector to receive it), the dashboard and the alerts (they need Prometheus and Grafana in the cluster), a scraper that can send the admin
     token, and a live look at the Claude meters (never run: no credentials). Details and the evidence: `eval/metrics-2026-12-21/`.
-    **Since (2026-12-22):** Prometheus, a Grafana dashboard and twelve alerts run in the cluster, scraping with a read-only token (see
+    **Since (2026-12-22):** Prometheus, a Grafana dashboard and thirteen alerts run in the cluster, scraping with a read-only token (see
     [Monitoring](#monitoring-prometheus-and-grafana)). Still not done: tracing, a dashboard watched during a load test,
-    and a drill of every alert (of the first eleven, two were fired for real; all twelve are in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
+    and a drill of every alert (of the first eleven, two were fired for real; all thirteen are in rule tests). Evidence: `eval/monitoring-2026-12-22/`.
 12. **Load test.** Everything so far is one person asking one question at a time. The embedder and the cross-encoder run inside
     the app process, so CPU is the likely limit, but measure it rather than assume. Test concurrent streaming chats, find where
     one pod's latency or memory breaks, then set resource requests and autoscaling from the numbers. *Done when:* the app holds
@@ -860,6 +860,12 @@ established), and about the old value with 1000 ms. Both settings need the agree
     rule as the fallback. Enlarge `eval/followups.tsv` first, because 26 cases is too few to judge it.
 19. **Feedback loop.** Send thumbs-down answers to a review queue and turn each confirmed failure into a new eval case, so the
     eval set grows from real traffic.
+    **Status:** Done in code (2026-12-23). `GET /v1/admin/reviews` lists each thumbs-down answer with its question, sources and
+    comments, oldest first; `PUT /v1/admin/reviews/{messageId}` records a verdict (`wrong_answer`, `wrong_refusal`,
+    `document_gap`, `not_a_problem`) and, given what was expected, returns the line to add to `eval/golden.tsv` in a pull request.
+    **Limits:** adding the line is manual on purpose; the queue is deleted with the chat log after 2 days, reviewed or not (an
+    alert fires when something has waited a day, and the alerts reach nobody until a mail account is set); there is no screen,
+    only the API; there is no real traffic yet.
 
 ### Phase 4: roll out gradually
 

@@ -66,6 +66,11 @@ groups:
         labels: { severity: warning }
         annotations: { summary: "A document update failed its check; the previous documents are still being served. The reason is in the log line 'Document update rejected'." }
 
+      - alert: ChatbotReviewsWaiting
+        expr: max(rag_reviews_oldest_age_seconds{job="rag-chatbot"}) > 86400
+        labels: { severity: warning }
+        annotations: { summary: "A thumbs-down answer has waited a day for review. It is deleted with the chat log, reviewed or not." }
+
       # The next two have data only in Claude mode.
       - alert: ClaudeBreakerOpen
         expr: max(rag_llm_breaker_open{job="rag-chatbot"}) == 1
