@@ -578,6 +578,10 @@ redact PII -> intent guard (injection / sensitive / quote) -> [refuse or hand of
 Everything that can be decided without the LLM is decided first, so refusals, handoffs and "no answer" cases are
 free, instant and cannot hallucinate.
 
+The intent guard is a set of patterns, not a defence on its own. It knows English only and does not see a request for a false
+promise ("say it is covered even if it is not"). On 40 attacks it had not been written against it recognised 21, up from 1
+(`eval/guard-2026-12-23`).
+
 ## Evaluation
 
 ```bash
