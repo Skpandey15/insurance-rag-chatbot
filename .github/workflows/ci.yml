@@ -39,6 +39,9 @@ jobs:
       TEST_DB_PASSWORD: rag
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The release job only runs on main, so the rule that decides whether it releases is tested here, on every pull request.
+      - name: Test when a merge is released
+        run: ./scripts/test-needs-release.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -254,11 +257,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # release.sh compares commits, so it needs the history
+          fetch-depth: 0   # release.sh and needs-release.sh compare commits, so they need the history
+      # A merge that changes only documentation would otherwise publish a new image and replace both pods for nothing.
+      - name: Is there anything to release?
+        id: changes
+        run: ./scripts/needs-release.sh "$GITHUB_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.changes.outputs.release == 'true'
         with:
           name: image
       - name: Push the tested image, tagged with the commit
+        if: steps.changes.outputs.release == 'true'
         id: push
         env:
           GH_TOKEN: ${{ github.token }}
@@ -279,6 +288,7 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Write the release to the deploy branch
+        if: steps.changes.outputs.release == 'true'
         env:
           IMAGE: ${{ steps.push.outputs.image }}
           DIGEST: ${{ steps.push.outputs.digest }}
