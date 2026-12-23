@@ -124,7 +124,11 @@ public class ChunkRepository {
                 + "FROM chunks c JOIN documents d ON d.doc_id = c.doc_id, to_tsquery('english', ?) AS tq "
                 + "WHERE d.status = 'ACTIVE' AND c.tsv @@ tq");
         appendFilters(sql, args, state, product);
-        sql.append(" ORDER BY ts_rank_cd(c.tsv, tq) DESC LIMIT ?");
+        // Keyword scores tie a lot (many passages match one common word). Without a tie-break the rows come back in storage
+        // order, so which tied passages make the cut changed whenever a document was indexed again. Among equals the nearer
+        // in meaning goes first, then the document's own order; never the row id, which is new after every re-index.
+        sql.append(" ORDER BY ts_rank_cd(c.tsv, tq) DESC, c.embedding <=> ?::vector, c.doc_id, c.ordinal LIMIT ?");
+        args.add(toVectorLiteral(query));
         args.add(limit);
         return jdbc.query(sql.toString(), (rs, n) -> map(rs), args.toArray());
     }
