@@ -216,6 +216,11 @@ How it works:
 - **Maven downloads are cached between image builds** (`.m2-seed/`, kept by CI and copied into the build). Maven Central answered the uncached
   build with HTTP 429 several times on 2026-12-22, and a failed image check means no deploy. A change to `pom.xml` or the `Dockerfile` still
   downloads what is new.
+- **A documentation-only merge releases nothing.** `scripts/needs-release.sh` compares the merged commit with the *released* one. If
+  only `docs/`, `study/` or `README.md` differ, no image is pushed and the pods are left alone; the three checks still run. Anything
+  else releases, including the Markdown documents under `data/`, which the chatbot answers from. So does a docs merge that follows a
+  code merge whose release failed. The catch: a documentation merge no longer picks up new OS patches in the image; the next release
+  does.
 - **The release is a commit.** `scripts/release.sh` writes `k8s/` and the image **digest** to the `deploy` branch, one commit per release.
   CI commits nothing to the protected `main`. If an older commit finishes CI after a newer one, its release is skipped.
 - **The cluster pulls.** Argo CD (version and checksum pinned in `scripts/install-gitops.sh`) polls that branch; pushes were picked
@@ -271,7 +276,7 @@ documentation says new packages start private; check its visibility if you set t
 - **Nothing deploys while the laptop or Docker is off.** Argo CD catches up when they are back.
 - **One environment.** No staging, canary, post-deploy test or automatic rollback: a release that becomes ready but answers wrongly stays.
   Nobody is notified when a release fails to become ready; look at Argo CD.
-- **Every merge is a release,** documentation-only ones included (the pods are replaced).
+- **Every merge that touches more than documentation is a release,** a test-only or CI-only change included (the pods are replaced).
 - **A rollout could drop a request** when this was measured (before any `preStop` delay): with the page requested 4 times a second,
   9 of 4,779 requests failed (502 or a connection error) in the seconds when old pods stopped.
 - **Not deployed by a merge:** `k8s/namespace.yaml` and `argocd/`; re-run `scripts/install-gitops.sh` after changing them.
@@ -937,6 +942,7 @@ scripts/start-db.sh   local Postgres + pgvector
 scripts/deploy-k3d.sh build + deploy to a local k3d cluster, by hand
 scripts/install-gitops.sh  one-time setup of automatic deployment (Argo CD) in a local k3d cluster
 scripts/release.sh    run by CI: writes a release to the `deploy` branch
+scripts/needs-release.sh   run by CI: skips the release for a documentation-only merge (test-needs-release.sh tests it)
 argocd/               what Argo CD deploys, and what it is allowed to touch
 k8s/ Dockerfile       manifests and image recipe
 k8s/monitoring/       Prometheus, Grafana, the dashboard and the alert rules
