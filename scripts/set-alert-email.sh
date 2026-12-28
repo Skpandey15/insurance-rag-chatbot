@@ -32,7 +32,7 @@ b64() { printf '%s' "$1" | base64 | tr -d '\n'; }   # printf is built into the s
     GF_SMTP_USER "$(b64 "$SMTP_USER")" \
     GF_SMTP_PASSWORD "$(b64 "$PASSWORD")" \
     GF_SMTP_FROM_ADDRESS "$(b64 "$SMTP_USER")" \
-    GF_SMTP_FROM_NAME "$(b64 'RAG chatbot alerts')" \
+    GF_SMTP_FROM_NAME "$(b64 'CTA RAG Chatbot alerts')" \
     GF_SMTP_STARTTLS_POLICY "$(b64 "$SMTP_STARTTLS")"
 } | $K apply --server-side --force-conflicts -f - >/dev/null
 unset PASSWORD

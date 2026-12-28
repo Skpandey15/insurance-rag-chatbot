@@ -1,4 +1,4 @@
-# System Design: Insurance Product RAG Chatbot
+# System Design: CTA RAG Chatbot
 
 A study document. It follows the standard system-design interview flow, so you can
 learn the *method* as well as this one system. Numbers marked **(assumption)** are

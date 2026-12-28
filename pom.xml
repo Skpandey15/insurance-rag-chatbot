@@ -14,7 +14,7 @@
   <groupId>com.example</groupId>
   <artifactId>insurance-rag-chatbot</artifactId>
   <version>0.1.0-SNAPSHOT</version>
-  <name>insurance-rag-chatbot</name>
+  <name>CTA RAG Chatbot</name>
   <description>RAG chatbot for insurance product questions (system-design practice project)</description>
 
   <properties>
