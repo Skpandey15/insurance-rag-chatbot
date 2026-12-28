@@ -1,4 +1,4 @@
-# Insurance Product RAG Chatbot
+# CTA RAG Chatbot
 
 A working implementation of the design in [`docs/01_RAG_Chatbot_System_Design.md`](docs/01_RAG_Chatbot_System_Design.md):
 a chatbot that answers customer questions about insurance **products**, grounded in documents, with citations,
