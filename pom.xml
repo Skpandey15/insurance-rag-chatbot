@@ -21,7 +21,7 @@
     <!-- Bytecode targets Java 21 (virtual threads); runs fine on newer JDKs. -->
     <java.version>21</java.version>
     <langchain4j.version>1.25.0-beta35</langchain4j.version>
-    <anthropic.version>3.25.0</anthropic.version>
+    <anthropic.version>3.27.0</anthropic.version>
   </properties>
 
   <dependencies>
